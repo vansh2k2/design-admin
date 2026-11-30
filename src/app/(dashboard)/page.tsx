@@ -745,10 +745,16 @@ export default function DashboardPage() {
     );
 
   const [timeRange, setTimeRange] = useState<DashboardRangeKey>("7d");
+  const [selectedRange, setSelectedRange] = useState<string>("7d");
+  const [customStart, setCustomStart] = useState<string>(() =>
+    new Date(Date.now() - 24 * 3600000).toISOString().slice(0, 16),
+  );
+  const [customEnd, setCustomEnd] = useState<string>(() =>
+    new Date().toISOString().slice(0, 16),
+  );
   const [isRefreshing, setIsRefreshing] = useState(false);
 
   const RANGE_OPTIONS: Array<{ key: DashboardRangeKey; label: string }> = [
-    { key: "1h", label: "Last 1 Hour" },
     { key: "24h", label: "Last 24 Hours" },
     { key: "7d", label: "Last 7 Days" },
     { key: "28d", label: "Last 28 Days" },
@@ -756,6 +762,7 @@ export default function DashboardPage() {
     { key: "90d", label: "Last 90 Days" },
     { key: "this_month", label: "This Month" },
     { key: "prev_month", label: "Previous Month" },
+    { key: "custom", label: "Custom Date & Time" },
   ];
 
   const [
@@ -1940,8 +1947,14 @@ export default function DashboardPage() {
                       <CalendarDays className="h-3.5 w-3.5 text-slate-500" />
                       <select
                         aria-label="Dashboard time range"
-                        value={timeRange}
-                        onChange={(e) => setTimeRange(e.target.value as DashboardRangeKey)}
+                        value={selectedRange}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setSelectedRange(val);
+                          if (val !== "custom") {
+                            setTimeRange(val as DashboardRangeKey);
+                          }
+                        }}
                         className="cursor-pointer bg-transparent text-[11.5px] font-semibold text-slate-800 outline-none"
                       >
                         {RANGE_OPTIONS.map((opt) => (
@@ -1951,6 +1964,37 @@ export default function DashboardPage() {
                         ))}
                       </select>
                     </div>
+                    {selectedRange === "custom" && (
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <input
+                          type="datetime-local"
+                          aria-label="Custom start date and time"
+                          value={customStart}
+                          onChange={(e) => setCustomStart(e.target.value)}
+                          className="h-[32px] rounded-[9px] border border-slate-200 bg-white px-2 text-[11px] font-medium text-slate-800 shadow-xs outline-none"
+                        />
+                        <input
+                          type="datetime-local"
+                          aria-label="Custom end date and time"
+                          value={customEnd}
+                          onChange={(e) => setCustomEnd(e.target.value)}
+                          className="h-[32px] rounded-[9px] border border-slate-200 bg-white px-2 text-[11px] font-medium text-slate-800 shadow-xs outline-none"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const s = new Date(customStart);
+                            const e = new Date(customEnd);
+                            if (!Number.isNaN(s.getTime()) && !Number.isNaN(e.getTime()) && s < e) {
+                              setTimeRange(`custom:${s.toISOString()},${e.toISOString()}` as DashboardRangeKey);
+                            }
+                          }}
+                          className="inline-flex h-[32px] items-center rounded-[9px] bg-slate-900 px-2.5 text-[11px] font-semibold text-white shadow-xs transition hover:bg-slate-800"
+                        >
+                          Apply
+                        </button>
+                      </div>
+                    )}
                     <button
                       type="button"
                       onClick={handleManualRefresh}

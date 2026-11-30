@@ -3,14 +3,15 @@ import { api } from "./api";
 export type DashboardSourceStatus = "connected" | "not_connected" | "error";
 
 export type DashboardRangeKey =
-  | "1h"
   | "24h"
   | "7d"
   | "28d"
   | "30d"
   | "90d"
   | "this_month"
-  | "prev_month";
+  | "prev_month"
+  | "custom"
+  | `custom:${string}`;
 
 export interface DashboardSource<T> {
   status: DashboardSourceStatus;
