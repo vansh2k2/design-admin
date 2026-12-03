@@ -218,7 +218,7 @@ export default function VoiceStudioPage() {
             cartesia: v.cartesia || [],
             errors: { elevenlabs: v.error || "", cartesia: v.cartesiaError || "" },
           });
-        if (k) setKeys(k.services);
+        if (Array.isArray(k?.services)) setKeys(k.services);
         if (c) setLine(c);
       })
       .catch((e: Error) => setMessage({ tone: "error", text: e.message || "Couldn't load the voices." }))

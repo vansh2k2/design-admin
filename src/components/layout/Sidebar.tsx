@@ -130,8 +130,9 @@ function SidebarContent({
 
         {item.badge &&
           item.badge !== "NEW" && (
+            // DEV (still being built) in violet; any other badge (a count) stays red
             <span
-              className="
+              className={`
                 flex
                 h-[19px]
                 min-w-[24px]
@@ -139,14 +140,15 @@ function SidebarContent({
                 items-center
                 justify-center
                 rounded-[4px]
-                bg-[#8B2626]
+                ${item.badge === "DEV"
+                  ? "bg-[linear-gradient(180deg,#9B6BFF_0%,#6D3FE0_100%)] shadow-[0_2px_6px_rgba(109,63,224,0.45)]"
+                  : "bg-[#8B2626] shadow-[0_2px_5px_rgba(0,0,0,0.25)]"}
                 px-[5px]
                 text-[9px]
                 font-bold
                 leading-none
                 text-white
-                shadow-[0_2px_5px_rgba(0,0,0,0.25)]
-              "
+              `}
             >
               {item.badge}
             </span>
@@ -161,13 +163,13 @@ function SidebarContent({
               items-center
               justify-center
               rounded-[6px]
-              bg-[linear-gradient(180deg,#3AAA63_0%,#25844C_100%)]
+              bg-[linear-gradient(180deg,#2FD0E0_0%,#0E95B0_100%)]
               px-[7px]
               text-[8px]
               font-bold
               leading-none
               text-white
-              shadow-[0_2px_5px_rgba(0,0,0,0.22)]
+              shadow-[0_2px_6px_rgba(14,149,176,0.45)]
             "
           >
             NEW
