@@ -237,7 +237,7 @@ export default function VoiceStudioPage() {
   const changed = !!saved && !!form && JSON.stringify({ ...form, provider: "" }) !== JSON.stringify({ ...saved, provider: "" });
   const active = saved?.provider || "sarvam";
   const keyOf = (id: ProviderId) => keys.find((k) => k.id === id);
-  const hasKey = (id: ProviderId) => (settings ? Boolean(settings.available[id]) : false) || Boolean(keyOf(id)?.key.masked);
+  const hasKey = (id: ProviderId) => Boolean(settings?.available?.[id]) || Boolean(keyOf(id)?.key.masked);
 
   /* Which service speaks: Cartesia when on; switching it off leaves Sarvam. Saved at once. */
   const switchTo = async (id: ProviderId, on: boolean) => {

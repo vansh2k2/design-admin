@@ -173,6 +173,10 @@ const LIVE_API_PREFIXES = [
   "/auth",
   "/featured-services",
   "/service-details",
+  // Voice Studio and Service Keys & Credits (the chatbot's voice, its keys and the Cartesia accounts)
+  "/admin/chatbot/settings",
+  "/admin/service-keys",
+  "/admin/cartesia-keys",
 ];
 // The chats the website's chatbot saved (Chatbot → Overview, Chat Visitors, Chat Conversations, Leads, Reports).
 // /admin/chats/routing has no backend yet, so it stays on demo data.
