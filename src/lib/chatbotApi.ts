@@ -183,6 +183,54 @@ export const chatbotApi = {
   },
   saveWorkflow: (items: WorkflowUpdate[]) => api.put<{ matched: number; modified: number }>("/admin/chats/workflow", { items }),
   createManual: (enquiry: NewManualEnquiry) => api.post<{ id: string; createdAt: string }>("/admin/chats/manual", enquiry),
+
+  /** DH Assist's steps since `after` (ms), for the Demo Bot page */
+  demoTrace: (after: number) => api.get<{ now: number; events: DemoTraceEvent[] }>(`/admin/chatbot/demo/trace?after=${after}`, { forceFresh: true }),
+  /** Demo Bot → Voice separation: a recording's voices told apart by Deepgram, as the website's voice call does */
+  voicesDemo: (audio: Blob) => {
+    const form = new FormData();
+    form.append("audio", audio, `voices.${audio.type.includes("ogg") ? "ogg" : audio.type.includes("mp4") ? "m4a" : "webm"}`);
+    return api.postForm<VoicesDemo>("/admin/chatbot/demo/voices", form, { timeoutMs: 45_000 });
+  },
+  /** ElevenLabs credits left this month (Chatbot Overview) */
+  voiceCredits: () => api.get<VoiceCredits>("/admin/chatbot/voice-credits", { forceFresh: true }),
+  /** Chatbot Usage: visitors, chat time, voice calls and the AI cost, for the period and chat by chat */
+  usage: (q: Pick<ChatQuery, "from" | "to" | "search" | "page"> = {}) => api.get<ChatUsageResponse>(`/admin/chats/usage${toQuery(q)}`, { forceFresh: true }),
+  /** The whole chat in another language, to read (the chat isn't changed): each message's translation by its place */
+  translate: (id: string, language: string) =>
+    api.post<{ language: string; texts: (string | null)[]; cached: boolean }>(`/admin/chats/${id}/translate`, { language }, { timeoutMs: 180000 }),
+  /** Admin → Chatbot Settings: name, avatar and hold time (live on the website at once) */
+  settings: () => api.get<ChatbotSiteSettings>("/admin/chatbot/settings", { forceFresh: true }),
+  saveSettings: (s: ChatbotSettingsUpdate) => api.put<ChatbotSiteSettings>("/admin/chatbot/settings", s),
+  /** Which service speaks (Service Keys & Credits' switches): only that one; the rest of the voice settings stay */
+  setVoiceProvider: (provider: ChatbotVoice["provider"]) =>
+    api.put<{ provider: ChatbotVoice["provider"]; voice: ChatbotVoice }>("/admin/chatbot/settings/voice-provider", { provider }),
+  /** Voice Studio: the voices and how each speaks, saved on their own (which service speaks: setVoiceProvider) */
+  saveVoice: (voice: Omit<ChatbotVoice, "provider">) => api.put<{ voice: ChatbotVoice }>("/admin/chatbot/settings/voice", voice),
+  /** The voices of ElevenLabs (the one in use first) and Cartesia */
+  voices: () =>
+    api.get<{
+      elevenlabs: ElevenVoiceOption[];
+      error: string;
+      cartesia?: ElevenVoiceOption[];
+      cartesiaError?: string;
+    }>("/admin/chatbot/settings/voices", { forceFresh: true }),
+  /** One line in this voice (saved or not), as an MP3 */
+  tryVoice: async (voice: ChatbotVoice, text?: string): Promise<Blob> => {
+    const token = getAccessToken();
+    // Signed in by the Bearer token, as the other API calls (with credentials: "include" the backend's CORS answer,
+    // Access-Control-Allow-Headers: *, doesn't cover the Authorization header and the browser blocks the request)
+    const res = await fetch(`${getApiBaseUrl()}/admin/chatbot/settings/voice-test`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+      body: JSON.stringify({ voice, text }),
+    });
+    if (!res.ok) {
+      const data = await res.json().catch(() => null);
+      throw new Error(data?.message || "Couldn't play this voice");
+    }
+    return res.blob();
+  },
 };
 
 /* ── AI Training: what the team teaches DH Assist (instructions, notes, files) ── */
@@ -370,10 +418,448 @@ export const chatVisitorsApi = {
       { forceFresh: true },
     ),
   get: (ip: string) => api.get<ChatVisitorDetail>(ipPath(ip), { forceFresh: true }),
-  block: (ip: string, reason?: string) => api.post<null>(`${ipPath(ip)}/block`, { reason }),
+  /** hours: blocked for that long (Off-topic Alerts' "24 hours"); left out, until the team lifts it */
+  block: (ip: string, reason?: string, hours?: number) => api.post<null>(`${ipPath(ip)}/block`, { reason, ...(hours ? { hours } : {}) }),
   unblock: (ip: string) => api.post<null>(`${ipPath(ip)}/unblock`),
   close: (ip: string) => api.post<{ closed: number }>(`${ipPath(ip)}/close`),
   /** Empties the chat (the visitor stays in the list); deleteHistory removes the chats altogether */
   clear: (ip: string, scope: "last" | "all") => api.post<{ cleared: number }>(`${ipPath(ip)}/clear?scope=${scope}`),
   deleteHistory: (ip: string, scope: "last" | "all") => api.delete<{ deleted: number }>(`${ipPath(ip)}/history?scope=${scope}`),
 };
+
+/* ── From here: the AI Chatbot pages added from the shared admin (Usage, Costs, Settings, Voice Studio, Service Keys,
+   Cartesia Keys, Demo Bot, Voice Separation, Off-topic Alerts) ── */
+
+
+/** DH Assist's case notes for a chat (backend chat.memory): refreshed as the conversation goes on */
+export interface ChatMemory {
+  need?: string;
+  urgency?: string;
+  location?: string;
+  preferences?: string;
+  summary?: string;
+  conclusion?: string;
+  pending?: string;
+  nextAction?: string;
+  consent?: string;
+  updatedAt?: string;
+}
+
+/**
+ * A callback DH Assist arranged: the number (confirmed with a WhatsApp OTP, or not), when to call and in which language, and
+ * what the call is about. "otp" / "details": still being arranged; "done": sent to the team; "unverified": ended without the
+ * number confirmed by the OTP — not arranged, never sent to the team (26 Nov 2026).
+ */
+export interface ChatCallback {
+  phone?: string;
+  status?: "otp" | "details" | "confirm" | "done" | "unverified";
+  channel?: "chat" | "call";
+  requestedAt?: string;
+  verifiedAt?: string;
+  /** how often the visitor said they won't give the OTP (the callback waits for it) */
+  otpDeclines?: number;
+  /** "declined": the visitor didn't want to give the OTP; "failed": it couldn't be sent or didn't match; "off": switched off in Chatbot Settings; "urgent": an emergency, no OTP asked */
+  otpSkipped?: "declined" | "failed" | "off" | "urgent";
+  preferredTime?: string;
+  /** the preferred time as a date, when it named one */
+  callbackAt?: string;
+  language?: string;
+  reason?: string;
+  summary?: string;
+  completedAt?: string;
+  whatsappVisitor?: boolean;
+  whatsappAdmin?: boolean;
+}
+
+/** Admin → Chatbot Settings: what the chatbot sounds like */
+export interface ChatbotVoice {
+  provider: "elevenlabs" | "sarvam" | "cartesia";
+  elevenVoiceId: string;
+  /** the voice's name in ElevenLabs */
+  elevenVoiceName: string;
+  elevenSpeed: number;
+  elevenStability: number;
+  elevenSimilarity: number;
+  sarvamSpeaker: string;
+  sarvamPace: number;
+  /** Sarvam's pitch (-1–1, 0 = the voice's own) and loudness (0.5–2, 1 = its own) — 28 Nov 2026 */
+  sarvamPitch: number;
+  sarvamLoudness: number;
+  /** Cartesia's voice and its name; speed 0.6–1.5, volume 0.5–2, an emotion or "" (its own) — 27 Nov 2026 */
+  cartesiaVoiceId: string;
+  cartesiaVoiceName: string;
+  cartesiaSpeed: number;
+  cartesiaVolume: number;
+  cartesiaEmotion: string;
+}
+
+/** minutes; 0 = unlimited (maxCallMinutes, dailyMinutes) */
+export interface ChatbotCallLimits {
+  maxCallMinutes: number;
+  dailyMinutes: number;
+  idleSeconds: number;
+  /** seconds of silence before the call goes on hold by itself; 0 = never */
+  holdAfterSeconds: number;
+}
+
+export interface ChatbotCallbackSettings {
+  /** confirm the callback number with a WhatsApp OTP */
+  otp: boolean;
+  /** a callback left halfway goes to the team after this many minutes */
+  idleMinutes: number;
+}
+
+/** Fair use: the chatbot's monthly AI and voice budget (₹; 0 = no limit), the protected reserve inside it, and
+    who is emailed as it is used up */
+export interface ChatbotBudget {
+  monthlyInr: number;
+  reserveInr: number;
+  alertEmails: string[];
+}
+
+/** Module 31: a visitor's day in the typed chat (0 = no daily limit) */
+export interface ChatbotFairUse {
+  /** ordinary replies (not about our services or a need of theirs) */
+  repliesPerDay: number;
+  /** general questions (who the PM is, a recipe…) answered */
+  generalPerDay: number;
+}
+
+/** off · ok · watch (50%) · alert (75%) · reduce (90%) · reserve (ordinary budget used) · stopped (whole budget used) */
+export type BudgetLevel = "off" | "ok" | "watch" | "alert" | "reduce" | "reserve" | "stopped";
+
+/** Where this month's spend stands against the budget */
+export interface ChatbotBudgetStatus {
+  level: BudgetLevel;
+  /** YYYY-MM, India time */
+  month: string;
+  spentInr: number;
+  monthlyInr: number;
+  reserveInr: number;
+  ordinaryInr: number;
+  /** spent ÷ ordinary budget */
+  ordinaryShare: number;
+  /** thresholds crossed this month: "50" | "75" | "90" | "100" | "reserve" | "total" */
+  alerts: { threshold: string; spentInr?: number; emailedTo?: string; createdAt?: string }[];
+}
+
+/** Admin → Chatbot Settings */
+export interface ChatbotSiteSettings {
+  name: string;
+  /** the name in Devanagari, for the chat's Hindi lines */
+  nameHi: string;
+  /** uploaded image URL; "" = the built-in DH Assist picture */
+  avatar: string;
+  /** a call on hold ends after this many minutes */
+  holdMinutes: number;
+  voice: ChatbotVoice;
+  /** how long the visitor is quiet before she answers in a call */
+  endpointingMs: number;
+  calls: ChatbotCallLimits;
+  callback: ChatbotCallbackSettings;
+  /** general questions (who the PM is, a recipe…) answered briefly per chat; then she checks whether anything about
+      Design House remains and closes politely (Module 31) */
+  generalLimit: number;
+  /** the website chat window's background: "default" (the cream ghat artwork) or "white" */
+  background: ChatBackground;
+  /** off-topic messages a typed chat may have (0 = never), then the next one pauses the chat for `minutes` (a backend
+      older than this page sends none) */
+  offTopicBlock?: ChatbotOffTopicBlock;
+  /** Module 31 (a backend older than this page sends none) */
+  budget?: ChatbotBudget;
+  fairUse?: ChatbotFairUse;
+  /** this month's spend against the budget (null when it couldn't be read) */
+  budgetStatus?: ChatbotBudgetStatus | null;
+  /** each setting until it is saved (the .env, else built in) */
+  defaults: {
+    name: string;
+    nameHi: string;
+    holdMinutes: number;
+    voice: ChatbotVoice;
+    endpointingMs: number;
+    calls: ChatbotCallLimits;
+    callback: ChatbotCallbackSettings;
+    generalLimit: number;
+    background?: ChatBackground;
+    budget?: ChatbotBudget;
+    fairUse?: ChatbotFairUse;
+    offTopicBlock?: ChatbotOffTopicBlock;
+  };
+  /** which services have their API key in the backend .env */
+  available: { elevenlabs: boolean; sarvam: boolean; deepgram: boolean; cartesia?: boolean };
+  sarvamSpeakers: string[];
+  /** the greeting the chatbot opens a call with, in Hindi and English (for "Hear this voice") */
+  samples?: { hi: string; en: string };
+}
+
+export type ChatBackground = "default" | "white";
+
+/** Off-topic messages allowed in a typed chat (0 = never paused for them), then it is paused for this many minutes */
+export interface ChatbotOffTopicBlock {
+  after: number;
+  minutes: number;
+}
+
+export interface ElevenVoiceOption {
+  id: string;
+  name: string;
+  category?: string;
+  labels?: string;
+  preview?: string;
+}
+
+export type ChatbotSettingsUpdate = Pick<
+  ChatbotSiteSettings,
+  "name" | "nameHi" | "avatar" | "holdMinutes" | "endpointingMs" | "calls" | "callback" | "generalLimit" | "background"
+> & { budget?: ChatbotBudget; fairUse?: ChatbotFairUse; offTopicBlock?: ChatbotOffTopicBlock };
+
+/** Chatbot Usage: one website chat — its messages, time, voice calls and AI cost */
+export interface ChatUsageRow {
+  _id: string;
+  sessionId: string;
+  name: string | null;
+  phone: string | null;
+  ip: string | null;
+  pageUrl: string | null;
+  createdAt: string;
+  lastAt: string;
+  messages: number;
+  visitorMessages: number;
+  /** Time spent chatting (a long pause counts as five minutes) */
+  chatSeconds: number;
+  /** Voice calls on the website */
+  calls: number;
+  callSeconds: number;
+  /** false: from before the cost was kept (17 Nov 2026) */
+  tracked: boolean;
+  cost: { usd: number; inr: number; llmUsd: number; sttUsd: number; ttsUsd: number } | null;
+}
+
+export interface ChatUsageTotals {
+  chats: number;
+  visitors: number;
+  messages: number;
+  visitorMessages: number;
+  chatSeconds: number;
+  calls: number;
+  callSeconds: number;
+  /** The period's AI and voice cost (₹), and its parts */
+  cost: { usd: number; inr: number; llmInr: number; sttInr: number; ttsInr: number; unattachedInr: number; perChatInr: number };
+  tokens: { in: number; out: number };
+  sttMinutes: number;
+  ttsChars: number;
+  /** ₹ per USD today */
+  rate: number;
+  /** When the cost began to be kept */
+  trackedSince: string | null;
+}
+
+/** ElevenLabs credits (characters) this month */
+export type VoiceCredits =
+  | { available: true; used: number; limit: number; left: number; resetAt: string | null; tier: string }
+  | { available: false; reason: "no-key" | "permission" | "error"; message: string };
+
+export interface ChatUsageResponse {
+  totals: ChatUsageTotals;
+  /** This month against the Module 31 budget (the website and AI Calling together); absent from an older backend */
+  budget?: ChatbotBudgetStatus | null;
+  chats: ChatUsageRow[];
+  total: number;
+  page: number;
+  pages: number;
+}
+
+/** AI Training → Warning messages: the words of DH Assist's warnings for abusive language ({name} = the visitor's name) */
+export interface WarningLines {
+  first: string;
+  second: string;
+  third: string;
+  thirdCall: string;
+  blocked: string;
+  blockedForever: string;
+  callEnded: string;
+  apology: string;
+}
+
+/* ── AI Training → Emotions: the team's scripts for feelings (only the closest go with a reply) ── */
+export type EmotionScript = { id: string; no: string; title: string; phrases: string[]; hi: string; en: string; level: number; enabled: boolean; updatedAt?: string };
+export type EmotionGroup = { group: string; guide: string; guideId?: string; scripts: EmotionScript[] };
+export type EmotionsPreview = { group: string; guide: string; scripts: { no: string; title: string; hi: string; en: string; level: number }[] };
+export type EmotionDraft = { group?: string; title?: string; phrases?: string; hi?: string; en?: string; level?: number; enabled?: boolean };
+export const emotionsApi = {
+  list: () => api.get<{ groups: EmotionGroup[]; scripts: number }>("/admin/chats/training/emotions", { forceFresh: true }),
+  /** A document pasted as it is: read (preview) or saved (a group of that name is replaced) */
+  importText: (text: string, preview: boolean, group?: string) =>
+    api.post<EmotionsPreview & { scripts: EmotionsPreview["scripts"] & number }>("/admin/chats/training/emotions/import", { text, preview, ...(group ? { group } : {}) }),
+  create: (d: EmotionDraft) => api.post<{ id: string }>("/admin/chats/training/emotions", d),
+  update: (id: string, d: EmotionDraft) => api.put<{ id: string }>(`/admin/chats/training/emotions/${encodeURIComponent(id)}`, d),
+  remove: (id: string) => api.delete<null>(`/admin/chats/training/emotions/${encodeURIComponent(id)}`),
+  removeGroup: (name: string) => api.delete<{ deleted: number }>(`/admin/chats/training/emotions/group?group=1&name=${encodeURIComponent(name)}`),
+};
+
+/* ── AI Chatbot → Off-topic Alerts (developers): a WhatsApp alert once a chat passes `after` off-topic messages ── */
+export type OffTopicKind = "coding" | "system" | "general" | "romance" | "abuse";
+export interface OffTopicAlertSettings {
+  enabled: boolean;
+  /** WhatsApp numbers, digits only (10, or with the country code) */
+  numbers: string[];
+  /** the alert goes once a chat has had more off-topic messages than this */
+  after: number;
+}
+export interface OffTopicChat {
+  id: string;
+  name: string;
+  ip: string;
+  count: number;
+  byKind: Partial<Record<OffTopicKind, number>>;
+  lastAt: string | null;
+  alertedAt: string | null;
+  alertedTo: string[];
+  /** blocked now (the team's block of the IP, or their browser's for abusive words); null: active */
+  block: { until: string; permanent: boolean; wholeIp: boolean } | null;
+}
+export interface OffTopicAlertsView {
+  settings: OffTopicAlertSettings;
+  defaults: OffTopicAlertSettings;
+  chats: OffTopicChat[];
+  /** the WhatsApp template (Message Templates): switched on, and its AiSensy campaign ("" = sent as text) */
+  template: { enabled: boolean; campaignName: string } | null;
+}
+export const offTopicAlertsApi = {
+  get: () => api.get<OffTopicAlertsView>("/admin/chatbot/offtopic-alerts", { forceFresh: true }),
+  save: (s: OffTopicAlertSettings) => api.put<OffTopicAlertsView>("/admin/chatbot/offtopic-alerts", s),
+  /** A test alert with the template's sample values (the saved numbers when none are given) */
+  test: (numbers?: string[]) => api.post<{ sentTo: string[]; note?: string }>("/admin/chatbot/offtopic-alerts/test", numbers?.length ? { numbers } : {}),
+};
+
+/* ── AI Chatbot → Cost Analytics: every service's cost for a period (OpenAI, Deepgram, Sarvam, ElevenLabs, Plivo) ── */
+export type CostService = "openai" | "deepgram" | "sarvam" | "elevenlabs" | "cartesia" | "plivo" | "older";
+/** ₹ by service; `older`: speech-to-text and voice from before 26 Nov 2026, not kept by service */
+export type CostSplitInr = Record<CostService, number> & { total: number };
+export interface CostingView {
+  /** India days, YYYY-MM-DD */
+  from: string;
+  to: string;
+  /** ₹ per US$ the dollar-billed services were turned into rupees at (today's rate) */
+  usdInr: number;
+  totals: CostSplitInr;
+  days: (CostSplitInr & { day: string })[];
+  /** ₹ for today, yesterday and this month, whatever the period */
+  quick: { today: number; yesterday: number; month: number };
+  /** the website chatbot (typed chat and its voice call) and the AI phone calls (their AI services and Plivo) */
+  sources: { website: number; phone: number };
+  /** …each one service by service (an older backend sends none) */
+  sourceSplit?: { website: CostSplitInr; phone: CostSplitInr };
+  /** what each service did in the period */
+  used: {
+    openai: { tokensIn: number; tokensCached: number; tokensOut: number; replies: number; sttMinutes: number; ttsChars: number };
+    deepgram: { minutes: number };
+    sarvam: { minutes: number; chars: number };
+    elevenlabs: { chars: number };
+    cartesia?: { chars: number };
+    plivo: { calls: number; minutes: number; billedMinutes: number };
+    /** speech heard and spoken before 26 Nov 2026, not kept by service */
+    older: { minutes: number; chars: number };
+    website: { calls: number; minutes: number };
+  };
+  /** each service's rate in ₹ */
+  rates: {
+    openai: { model: string; inPer1M: number; cachedPer1M: number; outPer1M: number; sttPerMin: number; ttsPer1KChars: number };
+    deepgram: { perMin: number };
+    sarvam: { sttPerMin: number; ttsPer1KChars: number };
+    elevenlabs: { ttsPer1KChars: number };
+    cartesia?: { ttsPer1KChars: number };
+    /** Plivo's own charges this period, on average a minute (null: no call minutes) */
+    plivo: { perMin: number | null };
+  };
+  /** one OpenAI reply on average (₹; null until replies are counted) */
+  perReply: number | null;
+  /** chats and phone calls that used the AI services in the period, and what one cost on average (₹) */
+  chats: number;
+  avgPerChat: number;
+  top: (CostSplitInr & { sessionId: string; chatId: string | null; name: string; phone: string; ip: string; source: "website" | "phone" })[];
+}
+export const costingApi = {
+  get: (from: string, to: string) => api.get<CostingView>(`/admin/chatbot/costs?from=${from}&to=${to}`, { forceFresh: true }),
+};
+
+/* ── AI Chatbot → Service Keys & Credits ── */
+export type ServiceCredits = { state: "ok" | "low" | "empty" | "unknown" | "error"; text: string; used?: number; limit?: number; left?: number; resetAt?: string | null; short?: string };
+export type ServiceView = {
+  id: string;
+  name: string;
+  use: string;
+  // (Cartesia: "list" — the account speaking from Cartesia Keys, by name)
+  key: { source: "list" | "admin" | "env" | "none" | "telephony"; masked: string; account?: string };
+  credits: ServiceCredits;
+  editable: boolean;
+  /** Cartesia: its Admin key, only to read the credits (saved and removed by its own id, "cartesiaAdmin") */
+  extraKey?: { id: string; source: "list" | "admin" | "env" | "none"; masked: string; account?: string };
+};
+export type ServiceKeysView = { services: ServiceView[]; spend: { month: string; openai: number; listening: number; voice: number; total: number } | null };
+/** Cartesia Keys (admin → AI Chatbot, 28 Nov 2026): Cartesia accounts lined up for DH Assist's voice */
+export type CartesiaKeyStatus = "in_use" | "queued" | "used_up" | "refused";
+export type CartesiaKeyRow = {
+  id: string;
+  name: string;
+  apiKey: string;
+  adminKey: string;
+  planCredits: number;
+  total: number;
+  used: number;
+  left: number;
+  /** "cartesia": its balance from Cartesia (Admin key); "app": counted by this app */
+  creditsFrom: "cartesia" | "app";
+  spentThisMonth: number;
+  status: CartesiaKeyStatus;
+  usedUpAt: string | null;
+  why: string;
+  addedAt: string;
+};
+export type CartesiaKeysView = {
+  accounts: CartesiaKeyRow[];
+  summary: { accounts: number; total: number; used: number; left: number; inUse: string | null; queued: number; usedUp: number };
+};
+export type CartesiaKeyInput = { name?: string; apiKey?: string; adminKey?: string; removeAdminKey?: boolean; planCredits?: number };
+export const cartesiaKeysApi = {
+  list: (fresh = false) => api.get<CartesiaKeysView>(`/admin/cartesia-keys${fresh ? "?fresh=1" : ""}`, { forceFresh: true }),
+  /** Its keys checked with Cartesia, then added at the end of the line */
+  add: (input: CartesiaKeyInput) => api.post<{ id: string }>("/admin/cartesia-keys", input),
+  /** A key left empty stays as it is */
+  update: (id: string, input: CartesiaKeyInput) => api.patch<{ id: string }>(`/admin/cartesia-keys/${id}`, input),
+  remove: (id: string) => api.delete<{ id: string }>(`/admin/cartesia-keys/${id}`),
+};
+
+export const serviceKeysApi = {
+  get: (fresh = false) => api.get<ServiceKeysView>(`/admin/service-keys${fresh ? "?fresh=1" : ""}`, { forceFresh: true }),
+  /** A new key for OpenAI, Deepgram, Sarvam or Cartesia: checked with the provider, then used at once */
+  save: (provider: string, key: string) => api.put<{ id: string }>(`/admin/service-keys/${provider}`, { key }),
+  remove: (provider: string) => api.delete<{ id: string }>(`/admin/service-keys/${provider}`),
+};
+
+/** Developers: one step DH Assist took (admin → AI Chatbot → Demo Bot) */
+/** Demo Bot → Voice separation: each voice's turns, and what DH Assist keeps (the first voice) and leaves out */
+export type VoicesDemo = {
+  main: number;
+  speakers: number;
+  turns: { speaker: number; text: string; start: number; end: number }[];
+  kept: string;
+  left: string;
+  seconds: number;
+  tookMs: number;
+  model: string;
+};
+
+export type DemoTraceEvent = { at: number; session: string; kind: "chat" | "voice" | "phone"; step: string; label?: string; ms?: number };
+
+/** What a visitor's (or a chat's) AI services cost, in ₹, by service: OpenAI, Deepgram, Sarvam, ElevenLabs; `older`:
+    speech-to-text and voice from before 26 Nov 2026, not kept by service */
+export interface VisitorCost {
+  total: number;
+  openai: number;
+  deepgram: number;
+  sarvam: number;
+  elevenlabs: number;
+  cartesia?: number;
+  older: number;
+}
