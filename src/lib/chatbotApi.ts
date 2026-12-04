@@ -13,6 +13,8 @@ export interface ChatMessage {
   createdAt: string;
   /** Abusive message: kept for the record, not shown to the visitor */
   flagged?: boolean;
+  /** Its place in the whole chat (a translation of the chat gives each message by it) */
+  at?: number;
   /** agent messages: the team member who wrote it */
   by?: string;
   /** agent messages: the team joined or left the chat */
@@ -90,6 +92,8 @@ export interface ChatSummary {
   closed?: boolean;
   /** When the mobile number in `lead` was verified with the WhatsApp OTP */
   phoneVerifiedAt?: string;
+  /** A call back DH Assist arranged (Chatbot Leads) */
+  callback?: ChatCallback;
   feedback?: "yes" | "no";
   requests?: ChatRequest[];
   pageUrl?: string;
@@ -107,10 +111,14 @@ export interface ChatSummary {
   questionCount: number;
   firstQuestion?: ChatMessage;
   lastMessage?: ChatMessage;
+  /** The case notes' need and summary (Chatbot Leads); the whole notes come with the chat */
+  memory?: ChatMemory;
 }
 
 export interface ChatDetail extends Omit<ChatSummary, "messageCount" | "questionCount" | "firstQuestion" | "lastMessage"> {
   messages: ChatMessage[];
+  /** The case notes DH Assist keeps as the chat goes on (summary, need, next step…) */
+  memory?: ChatMemory;
 }
 
 export interface ChatListResponse {
@@ -478,6 +486,8 @@ export interface ChatCallback {
   callbackAt?: string;
   language?: string;
   reason?: string;
+  /** what the call is about, as DH Assist noted it */
+  topic?: string;
   summary?: string;
   completedAt?: string;
   whatsappVisitor?: boolean;
@@ -605,7 +615,7 @@ export interface ChatbotSiteSettings {
   samples?: { hi: string; en: string };
 }
 
-export type ChatBackground = "default" | "white";
+export type ChatBackground = "default" | "blueprint" | "white";
 
 /** Off-topic messages allowed in a typed chat (0 = never paused for them), then it is paused for this many minutes */
 export interface ChatbotOffTopicBlock {
@@ -728,6 +738,8 @@ export interface OffTopicChat {
   lastAt: string | null;
   alertedAt: string | null;
   alertedTo: string[];
+  /** closed for abusive words or flirting (the fourth time): when the complaint went to the team */
+  complainedAt?: string | null;
   /** blocked now (the team's block of the IP, or their browser's for abusive words); null: active */
   block: { until: string; permanent: boolean; wholeIp: boolean } | null;
 }

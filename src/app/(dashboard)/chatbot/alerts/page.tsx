@@ -382,7 +382,13 @@ export default function OffTopicAlertsPage() {
                               )}
                             </>
                           ) : (
-                            <span className="text-[8px] text-[#94a3b8]">—</span>
+                            !c.complainedAt && <span className="text-[8px] text-[#94a3b8]">—</span>
+                          )}
+                          {/* Closed for abusive words or flirting after three warnings: the complaint to the team */}
+                          {c.complainedAt && (
+                            <span className="mt-[3px] flex w-fit items-center gap-[4px] rounded-[4px] border border-[#ef9a9a] bg-[#ffebee] px-[7px] py-[2px] text-[7px] font-bold text-[#c62828]">
+                              Complaint sent {when(c.complainedAt)}
+                            </span>
                           )}
                         </td>
                         {/* Status: active, or blocked (for 24 hours / for good) */}

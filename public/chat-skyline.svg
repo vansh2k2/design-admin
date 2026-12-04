@@ -1,0 +1,110 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300" preserveAspectRatio="xMidYMax slice">
+  <!-- The chat window's backdrop (Chatbot.tsx): a modern city in Design House's blues, a warm orange sun behind it -->
+  <defs>
+    <radialGradient id="sun" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#ffb36b" stop-opacity="0.75"/>
+      <stop offset="0.45" stop-color="#fd8a3c" stop-opacity="0.28"/>
+      <stop offset="1" stop-color="#fd6e15" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="back" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#dbe6f5"/>
+      <stop offset="1" stop-color="#cbdaef"/>
+    </linearGradient>
+    <linearGradient id="mid" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#bcd0ec"/>
+      <stop offset="1" stop-color="#a8c0e4"/>
+    </linearGradient>
+    <linearGradient id="front" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#97b3dc"/>
+      <stop offset="1" stop-color="#7f9fd0"/>
+    </linearGradient>
+    <linearGradient id="glass" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.35"/>
+      <stop offset="0.5" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="fade" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#f3f6fb" stop-opacity="0"/>
+      <stop offset="1" stop-color="#f3f6fb" stop-opacity="0.85"/>
+    </linearGradient>
+    <pattern id="win" width="9" height="12" patternUnits="userSpaceOnUse">
+      <rect x="2" y="3" width="4" height="6" rx="0.6" fill="#ffffff" opacity="0.5"/>
+    </pattern>
+    <pattern id="winFront" width="10" height="13" patternUnits="userSpaceOnUse">
+      <rect x="2" y="3" width="5" height="7" rx="0.8" fill="#eef4ff" opacity="0.55"/>
+    </pattern>
+  </defs>
+
+  <!-- the sun -->
+  <circle cx="292" cy="118" r="92" fill="url(#sun)"/>
+
+  <!-- far towers -->
+  <g fill="url(#back)">
+    <rect x="0" y="180" width="38" height="120"/>
+    <rect x="34" y="130" width="40" height="170"/>
+    <rect x="70" y="160" width="40" height="140"/>
+    <rect x="118" y="100" width="42" height="200"/>
+    <rect x="164" y="150" width="40" height="150"/>
+    <rect x="212" y="70" width="38" height="230"/>
+    <rect x="229" y="40" width="3" height="30"/>
+    <rect x="256" y="140" width="40" height="160"/>
+    <rect x="300" y="90" width="44" height="210"/>
+    <rect x="342" y="170" width="38" height="130"/>
+    <rect x="376" y="125" width="24" height="175"/>
+  </g>
+
+  <!-- middle towers, with their windows -->
+  <g>
+    <g fill="url(#mid)">
+      <rect x="8" y="205" width="46" height="95"/>
+      <rect x="58" y="150" width="36" height="150"/>
+      <path d="M98 300V180l26-14 26 14v120z"/>
+      <rect x="152" y="115" width="34" height="185"/>
+      <rect x="190" y="190" width="46" height="110"/>
+      <rect x="240" y="135" width="40" height="165"/>
+      <rect x="284" y="175" width="36" height="125"/>
+      <rect x="324" y="150" width="42" height="150"/>
+      <rect x="366" y="200" width="34" height="100"/>
+    </g>
+    <g fill="url(#win)">
+      <rect x="8" y="212" width="46" height="88"/>
+      <rect x="58" y="158" width="36" height="142"/>
+      <rect x="100" y="186" width="48" height="114"/>
+      <rect x="152" y="122" width="34" height="178"/>
+      <rect x="190" y="197" width="46" height="103"/>
+      <rect x="240" y="142" width="40" height="158"/>
+      <rect x="284" y="182" width="36" height="118"/>
+      <rect x="324" y="157" width="42" height="143"/>
+      <rect x="366" y="207" width="34" height="93"/>
+    </g>
+  </g>
+
+  <!-- near buildings -->
+  <g>
+    <g fill="url(#front)">
+      <rect x="0" y="232" width="32" height="68"/>
+      <rect x="40" y="214" width="46" height="86"/>
+      <rect x="126" y="226" width="46" height="74"/>
+      <rect x="226" y="206" width="46" height="94"/>
+      <rect x="330" y="222" width="44" height="78"/>
+      <!-- the landmark: a stepped glass tower with a lit spire -->
+      <path d="M180 300V108h8V92h24v16h8v192z"/>
+      <rect x="198" y="58" width="4" height="34"/>
+    </g>
+    <g fill="url(#winFront)">
+      <rect x="0" y="238" width="32" height="62"/>
+      <rect x="40" y="220" width="46" height="80"/>
+      <rect x="126" y="232" width="46" height="68"/>
+      <rect x="226" y="212" width="46" height="88"/>
+      <rect x="330" y="228" width="44" height="72"/>
+      <rect x="182" y="114" width="36" height="186"/>
+    </g>
+    <!-- light on the glass -->
+    <path d="M180 108h20v192h-20z" fill="url(#glass)"/>
+    <circle cx="200" cy="57" r="2.6" fill="#fd6e15"/>
+    <circle cx="200" cy="57" r="6" fill="#fd6e15" opacity="0.25"/>
+  </g>
+
+  <!-- the street, and a soft fade into the chat at the foot -->
+  <rect x="0" y="292" width="400" height="8" fill="#e6edf7"/>
+  <rect x="0" y="190" width="400" height="110" fill="url(#fade)"/>
+</svg>

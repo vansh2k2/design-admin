@@ -175,6 +175,8 @@ const LIVE_API_PREFIXES = [
   "/service-details",
   // AI Chatbot (Voice Studio, Cost Analytics, Usage…), Service Keys & Credits and the Cartesia accounts
   "/admin/chatbot",
+  // AI Calling (Calling Overview, Settings, Voice Agents, Telephony, Phone Leads…): the real backend, never demo data
+  "/admin/calling",
   "/admin/service-keys",
   "/admin/cartesia-keys",
 ];

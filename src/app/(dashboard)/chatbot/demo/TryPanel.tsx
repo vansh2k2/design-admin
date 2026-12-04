@@ -8,11 +8,10 @@ import { openPipelineCall, type Call } from "@/lib/assistantCall";
 
 /*
  * Demo Bot → "Try it here": DH Assist without opening the website. The chat goes to the same chat API the website uses
- * (POST /chat/start, /chat, and the voice call's /chat/call with its WebSocket), as a visitor named "Demo Test", so
- * every step is a real one and the flow beside it lights up. The phone test has DH Assist call a number from the Plivo line.
+ * (POST /chatbot/session, /chatbot/message/stream, and the voice call's /chatbot/call with its WebSocket), so every step
+ * is a real one and the flow beside it lights up. The phone test has DH Assist call a number from the Plivo line.
  */
 
-const DEMO_NAME = "Demo Test";
 const PAGE = "/admin/demo-bot";
 
 type Line = { id: string; from: "you" | "saumya" | "note"; text: string };
@@ -24,7 +23,7 @@ const post = (path: string, body: object) =>
   fetch(`${api()}${path}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
 // The voice call's WebSocket, with its one-time token
 const socketUrl = (token: string) => {
-  const url = new URL(`${api()}/chat/call/ws`, window.location.href);
+  const url = new URL(`${api()}/chatbot/call/ws`, window.location.href);
   url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
   url.searchParams.set("token", token);
   return url.toString();
@@ -69,21 +68,22 @@ export function ChatTry({ onActivity }: { onActivity: () => void }) {
       if (!call) return;
       live.current = null;
       call.stop();
-      void post("/chat/call/end", { sessionId: session.current }).catch(() => {});
+      void post("/chatbot/call/end", { sessionId: session.current }).catch(() => {});
     };
   }, []);
 
   const add = (from: Line["from"], words: string) => setLines((l) => [...l, { id: newId(), from, text: words }]);
 
-  // The demo visitor's chat (an earlier "Demo Test" chat from this computer carries on)
+  // The demo visitor's chat: a new one the first time, then the same one
   const ensureSession = async () => {
     if (sessionRef.current) return sessionRef.current;
-    const id = `demo-${newId()}`;
-    const res = await post("/chat/start", { sessionId: id, name: DEMO_NAME, pageUrl: PAGE });
+    const res = await post("/chatbot/session", { lang: "hi", pageUrl: PAGE });
     if (!res.ok) throw new Error(await why(res));
     const body = await res.json().catch(() => null);
-    sessionRef.current = String(body?.data?.sessionId || id);
-    return sessionRef.current;
+    const id = String(body?.data?.sessionId || "");
+    if (!id) throw new Error("The server didn't start a chat.");
+    sessionRef.current = id;
+    return id;
   };
 
   const send = async (e?: FormEvent) => {
@@ -100,7 +100,7 @@ export function ChatTry({ onActivity }: { onActivity: () => void }) {
     let reply = "";
     try {
       const sessionId = await ensureSession();
-      const res = await post("/chat", { sessionId, message, pageUrl: PAGE });
+      const res = await post("/chatbot/message/stream", { sessionId, text: message, lang: "hi", pageUrl: PAGE });
       if (!res.ok || !res.body) {
         // (closed by the team: the next message starts a new chat)
         if (res.status === 409) sessionRef.current = null;
@@ -112,7 +112,7 @@ export function ChatTry({ onActivity }: { onActivity: () => void }) {
         show(body?.data?.agent ? "The team has taken this chat over (Chat Visitors), so DH Assist doesn't reply." : "An unexpected reply came.");
         return;
       }
-      // Her reply as she writes it (server-sent events: { delta } … )
+      // Her reply as she writes it (server-sent events: { text } — the reply so far — then { done } with all her replies)
       const reader = res.body.getReader();
       const decoder = new TextDecoder();
       let buffer = "";
@@ -127,15 +127,18 @@ export function ChatTry({ onActivity }: { onActivity: () => void }) {
           cut = buffer.indexOf("\n\n");
           for (const line of event.split("\n")) {
             if (!line.startsWith("data:")) continue;
-            let data: { delta?: string; error?: string } = {};
+            let data: { text?: string; error?: string; done?: { replies?: { title?: string; text?: string }[]; blocked?: boolean } } = {};
             try {
               data = JSON.parse(line.slice(5).trim());
             } catch {
               continue;
             }
-            if (typeof data.delta === "string") reply += data.delta;
+            if (typeof data.text === "string") reply = data.text;
             else if (typeof data.error === "string") reply = data.error;
-            else continue;
+            else if (data.done) {
+              const all = (data.done.replies || []).map((r) => [r.title, r.text].filter(Boolean).join("\n")).filter(Boolean);
+              if (all.length) reply = all.join("\n\n");
+            } else continue;
             show(reply);
           }
         }
@@ -156,7 +159,7 @@ export function ChatTry({ onActivity }: { onActivity: () => void }) {
     if (call) {
       callRef.current = null;
       call.stop();
-      void post("/chat/call/end", { sessionId: sessionRef.current }).catch(() => {});
+      void post("/chatbot/call/end", { sessionId: sessionRef.current }).catch(() => {});
     }
     setCallState("off");
     setSpeaking(false);
@@ -191,7 +194,7 @@ export function ChatTry({ onActivity }: { onActivity: () => void }) {
         } catch {
           // no arguments
         }
-        const res = await post("/chat/call/tool", { sessionId: sessionRef.current, name: tool.name, args });
+        const res = await post("/chatbot/call/tool", { sessionId: sessionRef.current, name: tool.name, args });
         output = (await res.json())?.data?.output ?? output;
       } catch {
         // DH Assist carries on without it
@@ -239,11 +242,20 @@ export function ChatTry({ onActivity }: { onActivity: () => void }) {
     setCallState("connecting");
     try {
       const sessionId = await ensureSession();
-      const res = await post("/chat/call", { engine: "pipeline", sessionId, pageUrl: PAGE, noise: true });
+      const res = await post("/chatbot/call", { sessionId, lang: "hi", pageUrl: PAGE });
       if (!res.ok) throw new Error(await why(res));
-      const data = ((await res.json().catch(() => null))?.data || {}) as { engine?: string; token?: string; sessionId?: string; maxSeconds?: number };
-      if (data.engine !== "pipeline" || !data.token)
-        throw new Error("This server's voice call isn't the pipeline (it needs the OpenAI, Deepgram and Sarvam keys), so it can't be tried here.");
+      const data = ((await res.json().catch(() => null))?.data || {}) as {
+        token?: string;
+        sessionId?: string;
+        maxSeconds?: number;
+        greeting?: string;
+        blocked?: boolean;
+        unavailable?: boolean;
+        reason?: string;
+      };
+      if (data.blocked) throw new Error("This chat is blocked (Chat Visitors) — press the restart button for a new one.");
+      // (no call: the voice keys aren't set — Service Keys & Credits — or calls are switched off)
+      if (!data.token) throw new Error(data.reason || "Voice calls aren't available on this server right now: check the OpenAI, Deepgram and Sarvam keys in Service Keys & Credits.");
       if (data.sessionId) sessionRef.current = data.sessionId;
       const call = await openPipelineCall(
         socketUrl(data.token),
@@ -259,8 +271,8 @@ export function ChatTry({ onActivity }: { onActivity: () => void }) {
       );
       callRef.current = call;
       setCallState("on");
-      // She opens, in Hindi (as on the website); then it's the visitor's turn
-      call.say?.("नमस्ते! बताइए, मैं आपकी क्या मदद कर सकती हूँ?");
+      // She opens with the server's greeting (as on the website); then it's the visitor's turn
+      call.say?.(data.greeting || "नमस्ते! बताइए, मैं आपकी क्या मदद कर सकती हूँ?");
       if (data.maxSeconds && data.maxSeconds > 0) maxTimerRef.current = setTimeout(() => endCall("The call's time limit was reached."), data.maxSeconds * 1000);
     } catch (error) {
       setCallState("off");
@@ -287,7 +299,7 @@ export function ChatTry({ onActivity }: { onActivity: () => void }) {
       <div className="flex items-center justify-between border-b border-[#e2e8f0] px-[12px] py-[8px]">
         <div>
           <p className="text-[10.5px] font-bold text-[#0A2B5E]">Try it here — talk to DH Assist</p>
-          <p className="text-[8.5px] text-[#64748b]">Type, or press Talk and speak. Saved in Chat Visitors as “{DEMO_NAME}”.</p>
+          <p className="text-[8.5px] text-[#64748b]">Type, or press Talk and speak. Saved in Chat Conversations like any website chat.</p>
         </div>
         <button type="button" onClick={restart} title="New chat" className="grid h-[26px] w-[26px] place-items-center rounded-[6px] border border-[#e2e8f0] text-[#475569] hover:bg-[#f8fafc]">
           <RotateCcw className="h-[12px] w-[12px]" />

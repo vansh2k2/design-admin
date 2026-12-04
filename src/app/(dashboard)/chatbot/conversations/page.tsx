@@ -4,10 +4,13 @@ import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type FormE
 import Link from "next/link";
 import Image from "next/image";
 import { useRouter, useSearchParams } from "next/navigation";
+import { romanName } from "@/lib/roman";
 import {
   ArrowLeft,
   Ban,
   Bot,
+  ClipboardList,
+  ChevronDown,
   CalendarClock,
   Check,
   CheckCheck,
@@ -18,6 +21,7 @@ import {
   Headset,
   Inbox,
   Info,
+  Languages,
   Loader2,
   Lock,
   Mail,
@@ -39,8 +43,9 @@ import {
 } from "lucide-react";
 import typography from "../../pages/PagesTypography.module.css";
 import DateRangeFilter, { rangeLabel, resolveRange, type DateRange } from "@/components/chatbot/DateRangeFilter";
+import TranslateBar from "@/components/chatbot/TranslateBar";
 import { avatarColor, dayLabel, formatDateTime, formatTime, MessageText, pagePath, timeAgo, whatsappLink } from "@/components/chatbot/chatbotUtils";
-import { chatbotApi, type ChatDetail, type ChatFile, type ChatMessage, type ChatSummary } from "@/lib/chatbotApi";
+import { chatbotApi, type ChatDetail, type ChatFile, type ChatMemory, type ChatMessage, type ChatSummary } from "@/lib/chatbotApi";
 
 const PAGE_SIZE = 30;
 // The open chat and the list check for new messages this often (only while this tab is in view)
@@ -50,7 +55,23 @@ const LIST_POLL_MS = 12000;
 const ONLINE_MS = 10 * 60 * 1000;
 const RECENT_COUNT = 12;
 // Wallpaper behind the transcript: interior-design doodles on white, like WhatsApp's
-const DOODLE = { backgroundColor: "#eaf0f8", backgroundImage: "url(/chat-doodle.svg)", backgroundSize: "360px 360px" };
+/* Behind the conversation, Design House's own: the furniture doodle faint on a soft sheet, the brand's orange light in the
+   corner and its navy one below, and the city along the foot (as on the website's chat) */
+const DOODLE = {
+  backgroundColor: "#eef3fa",
+  backgroundImage: [
+    "url(/chat-skyline.svg)",
+    "radial-gradient(55% 30% at 100% 0%, rgba(253,110,21,0.10), transparent 70%)",
+    "radial-gradient(60% 40% at 0% 100%, rgba(19,70,152,0.10), transparent 70%)",
+    "linear-gradient(180deg, rgba(250,251,254,0.82), rgba(238,243,250,0.6))",
+    "url(/chat-doodle.svg)",
+  ].join(", "),
+  backgroundSize: "75% auto, 100% 100%, 100% 100%, 100% 100%, 360px 360px",
+  backgroundPosition: "bottom, top right, bottom left, center, center",
+  backgroundRepeat: "no-repeat, no-repeat, no-repeat, no-repeat, repeat",
+  // (the city stays put along the foot while the messages scroll over it; the doodle moves with them)
+  backgroundAttachment: "scroll, scroll, scroll, scroll, local",
+} as const;
 
 // Emoji picker in the reply box
 const EMOJIS = [
@@ -75,9 +96,29 @@ type Chat = ChatSummary | ChatDetail;
 const isLive = (chat?: { agent?: { active: boolean } } | null) => Boolean(chat?.agent?.active);
 const hasLead = (chat: ChatSummary) => Boolean(chat.lead?.phone || chat.lead?.email);
 // The name the visitor gave; without one, their IP stands in for it
-const nameOf = (chat: Chat) => chat.lead?.name?.trim() || "";
-const titleOf = (chat: Chat) => nameOf(chat) || chat.visitor?.ip || "Visitor";
-const shortOf = (chat: Chat) => nameOf(chat).split(/\s+/)[0] || chat.visitor?.ip || "Visitor";
+// (a name heard in Hindi in a call is shown in Roman letters: "वंश चौधरी" → "Vansh Chaudhary")
+const nameOf = (chat: Chat) => romanName(chat.lead?.name?.trim() || "");
+const titleOf = (chat: Chat) => nameOf(chat) || "Website visitor";
+const shortOf = (chat: Chat) => nameOf(chat).split(/\s+/)[0] || "Visitor";
+// Each chat's own colour (the same in Recent Chats and the list), from the chat itself: visitors on one IP differ too
+const colourIndex = (chat: Chat) => {
+  let h = 0;
+  for (const ch of String(chat.sessionId || chat._id)) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  return h % RECENT_COLORS.length;
+};
+const colourOf = (chat: Chat) => RECENT_COLORS[colourIndex(chat)];
+// Recent Chats: each avatar's colour, moved on when it would match the one before it, so neighbours never look alike
+const rowColours = (chats: Chat[]) => {
+  const out: string[] = [];
+  let before = -1;
+  for (const c of chats) {
+    let i = colourIndex(c);
+    if (i === before) i = (i + 1) % RECENT_COLORS.length;
+    out.push(RECENT_COLORS[i]);
+    before = i;
+  }
+  return out;
+};
 // "Rahul Kumar Sharma" → "RS": first and last name
 const firstLast = (name: string) => {
   const parts = name.split(/\s+/).filter(Boolean);
@@ -117,6 +158,12 @@ function Conversations() {
   const [loadedDetail, setLoadedDetail] = useState<{ key: string; chat: ChatDetail | null } | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
   const [showInfo, setShowInfo] = useState(false);
+  /* Translate (as in Moksha Voyage): the whole chat in another language, to read — by OpenAI, for this visit of the chat
+     only; the chat itself never changes */
+  const [showTranslate, setShowTranslate] = useState(false);
+  const [translation, setTranslation] = useState<{ chatId: string; language: string; texts: (string | null)[] } | null>(null);
+  const [translating, setTranslating] = useState("");
+  const [translateError, setTranslateError] = useState("");
   const [draft, setDraft] = useState("");
   const [attachment, setAttachment] = useState<File | null>(null);
   const [emojiOpen, setEmojiOpen] = useState(false);
@@ -265,6 +312,23 @@ function Conversations() {
     }
   };
 
+  // Each message's translation (by its place in the chat), while this chat is shown translated
+  const translated = detail && translation && translation.chatId === detail._id ? translation.texts : null;
+  const translate = async (language: string) => {
+    const name = language.trim();
+    if (!detail || !name || translating) return;
+    setTranslating(name);
+    setTranslateError("");
+    try {
+      const r = await chatbotApi.translate(detail._id, name);
+      setTranslation({ chatId: detail._id, language: r.language, texts: r.texts });
+      setShowTranslate(false);
+    } catch (e) {
+      setTranslateError((e as Error).message || "The chat couldn't be translated right now.");
+    } finally {
+      setTranslating("");
+    }
+  };
   const takeOver = () => detail && void runAction("takeover", () => chatbotApi.takeover(detail._id));
   const handBack = () => detail && void runAction("release", () => chatbotApi.release(detail._id));
 
@@ -344,6 +408,7 @@ function Conversations() {
   const shown = filter === "live" ? chats.filter(isLive) : filter === "leads" ? chats.filter(hasLead) : chats;
   // Recent Chats: whoever is chatting right now first, then the latest chats
   const recent = [...chats].sort((a, b) => Number(isOnline(b)) - Number(isOnline(a))).slice(0, RECENT_COUNT);
+  const recentColours = rowColours(recent);
 
   return (
     <div className={`${typography.pages} min-h-[calc(100vh-100px)] w-full bg-white text-[#18233b]`}>
@@ -385,11 +450,13 @@ function Conversations() {
           style={{ boxShadow: "rgba(0, 0, 0, 0.02) 0px 1px 3px 0px, rgba(27, 31, 35, 0.15) 0px 0px 0px 1px" }}
         >
           {/* ── LEFT: chats ── */}
-          <aside className={`w-full shrink-0 flex-col border-r border-[#e6ebf2] bg-white md:flex md:w-[350px] ${selectedId ? "hidden" : "flex"}`}>
-            <div className="px-[16px] pb-[10px] pt-[16px]">
+          <aside
+            className={`w-full shrink-0 flex-col border-r border-[#e6ebf2] bg-[#f7f9fc] md:flex md:w-[350px] ${selectedId ? "hidden" : "flex"}`}
+          >
+            <div className="relative bg-gradient-to-r from-[#0A2050] via-[#0F2F6B] to-[#1a4fa8] px-[16px] pb-[18px] pt-[16px]">
               <div className="mb-[12px] flex items-center justify-between">
-                <h2 className="text-[17px] font-bold tracking-[-0.01em] text-[#0A2B5E]">Chats</h2>
-                <span className="grid h-[26px] min-w-[26px] place-items-center rounded-full bg-[#0A2B5E] px-[8px] text-[10px] font-bold text-white shadow-[0_4px_10px_-3px_rgba(10,43,94,0.5)]">
+                <h2 className="text-[17px] font-bold tracking-[-0.01em] text-white">Chats</h2>
+                <span className="grid h-[26px] min-w-[26px] place-items-center rounded-full bg-gradient-to-br from-[#ff8a3d] to-[#e85a05] px-[8px] text-[10px] font-bold text-white shadow-[0_4px_10px_-3px_rgba(232,90,5,0.6)]">
                   {total}
                 </span>
               </div>
@@ -400,7 +467,7 @@ function Conversations() {
                   value={search}
                   onChange={(e) => resetList(() => setSearch(e.target.value))}
                   placeholder="Search name, IP, phone or message"
-                  className="h-[40px] w-full rounded-[10px] border border-[#e6ebf2] bg-white pl-[14px] pr-[36px] text-[10.5px] font-medium text-[#1e293b] shadow-[0_1px_2px_rgba(10,30,74,0.04)] outline-none transition placeholder:text-[#94a3b8] focus:border-[#134698]/40 focus:ring-2 focus:ring-[#134698]/10"
+                  className="h-[40px] w-full rounded-[10px] border border-white/20 bg-white pl-[14px] pr-[36px] text-[10.5px] font-medium text-[#1e293b] shadow-[0_6px_16px_-8px_rgba(0,0,0,0.45)] outline-none transition placeholder:text-[#94a3b8] focus:ring-2 focus:ring-[#fd6e15]/40"
                 />
                 <Search className="pointer-events-none absolute right-[13px] top-1/2 h-[14px] w-[14px] -translate-y-1/2 text-[#64748b]" />
               </div>
@@ -422,15 +489,19 @@ function Conversations() {
                       aria-pressed={on}
                       className={`flex h-[27px] items-center gap-[5px] rounded-full border px-[11px] text-[9px] font-semibold transition ${
                         on
-                          ? "border-[#0A2B5E] bg-[#0A2B5E] text-white shadow-[0_4px_10px_-4px_rgba(10,43,94,0.6)]"
-                          : "border-[#e2e8f0] bg-white text-[#475569] hover:border-[#134698]/40"
+                          ? key === "live"
+                            ? "border-[#22c55e] bg-gradient-to-br from-[#34d399] to-[#15803d] text-white shadow-[0_4px_10px_-4px_rgba(21,128,61,0.7)]"
+                            : key === "leads"
+                              ? "border-[#fd6e15] bg-gradient-to-br from-[#ff8a3d] to-[#e85a05] text-white shadow-[0_4px_10px_-4px_rgba(232,90,5,0.7)]"
+                              : "border-white bg-white text-[#0A2B5E] shadow-[0_4px_10px_-4px_rgba(0,0,0,0.45)]"
+                          : "border-white/25 bg-white/10 text-white hover:bg-white/20"
                       }`}
                     >
                       {label}
                       {counts[key] > 0 && (
                         <span
                           className={`grid h-[14px] min-w-[14px] place-items-center rounded-full px-[3px] text-[7.5px] font-bold ${
-                            on ? "bg-white text-[#0A2B5E]" : key === "live" ? "bg-[#22c55e] text-white" : "bg-[#fd6e15] text-white"
+                            on ? (key === "all" ? "bg-[#0A2B5E] text-white" : "bg-white text-[#0A2B5E]") : key === "live" ? "bg-[#22c55e] text-white" : "bg-[#fd6e15] text-white"
                           }`}
                         >
                           {counts[key]}
@@ -440,12 +511,17 @@ function Conversations() {
                   );
                 })}
               </div>
+              {/* The header's curved foot, with the brand's orange line along it */}
+              <svg aria-hidden viewBox="0 0 360 20" preserveAspectRatio="none" className="absolute -bottom-px left-0 h-[12px] w-full">
+                <path d="M0 20V12C80 24 190 -2 360 8V20Z" fill="#f7f9fc" />
+                <path d="M0 12C80 24 190 -2 360 8" fill="none" stroke="#fd6e15" strokeWidth="2.4" vectorEffect="non-scaling-stroke" />
+              </svg>
             </div>
 
-            <div className="flex-1 overflow-y-auto px-[16px] pb-[14px]">
+            <div className="flex-1 overflow-y-auto px-[16px] pb-[14px] pt-[12px]">
               {/* Recent Chats: who is chatting with DH Assist right now */}
               {recent.length > 0 && filter === "all" && !debounced && (
-                <div className="mb-[14px] rounded-[12px] bg-gradient-to-br from-[#eef3fb] to-[#fff4ea] px-[10px] pb-[8px] pt-[10px]">
+                <div className="mb-[14px] rounded-[12px] border border-[#e6ebf2] bg-white px-[10px] pb-[8px] pt-[10px] shadow-[0_2px_8px_-6px_rgba(10,43,94,0.35)]">
                   <div className="mb-[8px] flex items-center justify-between">
                     <p className="text-[11px] font-bold text-[#0A2B5E]">Recent Chats</p>
                     {recent.some(isOnline) && (
@@ -464,7 +540,7 @@ function Conversations() {
                         title={titleOf(c)}
                         className="flex w-[52px] shrink-0 flex-col items-center gap-[4px] rounded-[10px] py-[4px] transition hover:bg-white/70"
                       >
-                        <Avatar chat={c} size={40} online={isOnline(c)} ring={c._id === selectedId} color={RECENT_COLORS[i % RECENT_COLORS.length]} />
+                        <Avatar chat={c} size={40} online={isOnline(c)} ring={c._id === selectedId} color={recentColours[i]} />
                         <span className={`w-full truncate text-center text-[8.5px] ${c._id === selectedId ? "font-bold text-[#0A2B5E]" : "font-medium text-[#475569]"}`}>{shortOf(c)}</span>
                       </button>
                     ))}
@@ -472,7 +548,8 @@ function Conversations() {
                 </div>
               )}
 
-              <p className="mb-[8px] text-[9px] font-bold uppercase tracking-[0.1em] text-[#64748b]">
+              <p className="mb-[8px] flex items-center gap-[6px] text-[9px] font-bold uppercase tracking-[0.1em] text-[#0A2B5E]">
+                <span className="h-[10px] w-[3px] rounded-full bg-gradient-to-b from-[#fd6e15] to-[#134698]" />
                 {filter === "live" ? "Live chats" : filter === "leads" ? "Leads" : "All chats"}
               </p>
 
@@ -483,10 +560,18 @@ function Conversations() {
                   <p className="text-[8.5px] text-[#9aa0aa]">{filter === "live" ? "Open a chat and take it over to talk to the visitor." : "Try another date range or search."}</p>
                 </div>
               ) : (
-                <div className="flex flex-col gap-[7px]">
-                  {shown.map((c) => (
-                    <ChatCard key={c._id} chat={c} active={c._id === selectedId} online={isOnline(c)} onSelect={() => select(c._id)} />
-                  ))}
+                <div className="flex flex-col gap-[6px]">
+                  {shown.map((c, i) => {
+                    // A heading over each day's chats ("Today", "Yesterday", a date)
+                    const day = dayLabel(c.updatedAt);
+                    const newDay = i === 0 || dayLabel(shown[i - 1].updatedAt) !== day;
+                    return (
+                      <div key={c._id} className="flex flex-col gap-[6px]">
+                        {newDay && <p className={`text-[8.5px] font-semibold text-[#94a3b8] ${i === 0 ? "" : "mt-[6px]"}`}>{day}</p>}
+                        <ChatCard chat={c} active={c._id === selectedId} online={isOnline(c)} onSelect={() => select(c._id)} />
+                      </div>
+                    );
+                  })}
                 </div>
               )}
 
@@ -533,23 +618,23 @@ function Conversations() {
             ) : (
               <>
                 {/* Header */}
-                <div className="flex items-center gap-[10px] border-b border-[#e3e9f2] bg-white px-[16px] py-[7px]">
+                <div className="relative flex items-center gap-[10px] bg-gradient-to-r from-[#0A2050] via-[#0F2F6B] to-[#1a4fa8] px-[16px] pb-[11px] pt-[7px] text-white">
                   <button
                     type="button"
                     onClick={() => select(null)}
                     aria-label="Back to list"
-                    className="grid h-[30px] w-[30px] place-items-center rounded-full text-[#475569] hover:bg-[#f1f5f9] md:hidden"
+                    className="grid h-[30px] w-[30px] place-items-center rounded-full text-white/85 hover:bg-white/15 md:hidden"
                   >
                     <ArrowLeft className="h-[15px] w-[15px]" />
                   </button>
                   <Avatar chat={detail} size={38} online={visitorOnline} />
                   <div className="min-w-0 flex-1">
-                    <p className="truncate text-[12.5px] font-bold leading-tight text-[#0A2B5E]">{titleOf(detail)}</p>
+                    <p className="truncate text-[12.5px] font-bold leading-tight text-white">{titleOf(detail)}</p>
                     <div className="mt-[2px] flex flex-wrap items-center gap-[6px] text-[9px]">
                       {visitorOnline ? (
-                        <span className="font-semibold text-[#16a34a]">Online</span>
+                        <span className="font-semibold text-[#86efac]">Online</span>
                       ) : (
-                        <span className="text-[#64748b]">{lastVisitorAt ? `Last seen ${timeAgo(lastVisitorAt).toLowerCase()}` : "Hasn't written yet"}</span>
+                        <span className="text-white/70">{lastVisitorAt ? `Last seen ${timeAgo(lastVisitorAt).toLowerCase()}` : "Hasn't written yet"}</span>
                       )}
                       {live ? (
                         <Chip tone="green" icon={<Headset className="h-[10px] w-[10px]" />}>Live with team</Chip>
@@ -559,6 +644,7 @@ function Conversations() {
                         <Chip tone="blue" icon={<Bot className="h-[10px] w-[10px]" />}>DH Assist</Chip>
                       )}
                       {nameOf(detail) && detail.visitor?.ip && <Chip tone="grey" icon={<Globe className="h-[10px] w-[10px]" />}>{detail.visitor.ip}</Chip>}
+                      {detail.memory && (detail.memory.summary || detail.memory.need) && <CaseNotes memory={detail.memory} />}
                     </div>
                   </div>
                   <div className="flex shrink-0 items-center gap-[2px]">
@@ -577,18 +663,44 @@ function Conversations() {
                         <Mail className="h-[16px] w-[16px]" />
                       </HeaderIcon>
                     )}
+                    {/* Translate the chat (to read it in another language) */}
+                    <button
+                      type="button"
+                      onClick={() => setShowTranslate((v) => !v)}
+                      aria-label="Translate the chat"
+                      aria-pressed={showTranslate || Boolean(translated)}
+                      title="Translate the chat"
+                      className={`grid h-[30px] w-[30px] place-items-center rounded-full transition ${showTranslate || translated ? "bg-[#fd6e15] text-white" : "text-white/85 hover:bg-white/15"}`}
+                    >
+                      <Languages className="h-[16px] w-[16px]" />
+                    </button>
                     <button
                       type="button"
                       onClick={() => setShowInfo((v) => !v)}
                       aria-label="Visitor details"
                       aria-pressed={showInfo}
                       title="Visitor details"
-                      className={`grid h-[30px] w-[30px] place-items-center rounded-full transition ${showInfo ? "bg-[#eef3fb] text-[#134698]" : "text-[#475569] hover:bg-[#f1f5f9]"}`}
+                      className={`grid h-[30px] w-[30px] place-items-center rounded-full transition ${showInfo ? "bg-white text-[#134698]" : "text-white/85 hover:bg-white/15"}`}
                     >
                       <Info className="h-[16px] w-[16px]" />
                     </button>
                   </div>
+                  {/* The header's curved foot, with the brand's orange line along it */}
+                  <svg aria-hidden viewBox="0 0 360 20" preserveAspectRatio="none" className="absolute -bottom-px left-0 h-[12px] w-full">
+                    <path d="M0 20V12C80 24 190 -2 360 8V20Z" fill="#eaf0f8" />
+                    <path d="M0 12C80 24 190 -2 360 8" fill="none" stroke="#fd6e15" strokeWidth="2.4" vectorEffect="non-scaling-stroke" />
+                  </svg>
                 </div>
+
+                {/* Translate: the chat in another language, to read (the chat itself is never changed) */}
+                <TranslateBar
+                  open={showTranslate}
+                  shownIn={translated && translation ? translation.language : null}
+                  translating={translating}
+                  error={translateError}
+                  onTranslate={(language) => void translate(language)}
+                  onOriginal={() => setTranslation(null)}
+                />
 
                 {/* Visitor details (ⓘ) */}
                 {showInfo && (
@@ -702,7 +814,7 @@ function Conversations() {
                           <span className="h-px flex-1 bg-[#cdd8e8]" />
                         </div>
                         <div className="flex flex-col gap-[14px]">
-                          {d.blocks.map((b, i) => (b.kind === "event" ? <EventNote key={i} message={b.message} /> : <MessageBlock key={i} block={b} chat={detail} />))}
+                          {d.blocks.map((b, i) => (b.kind === "event" ? <EventNote key={i} message={b.message} /> : <MessageBlock key={i} block={b} chat={detail} translated={translated} />))}
                         </div>
                       </div>
                     ))
@@ -852,25 +964,81 @@ function Avatar({ chat, size, online, ring, color }: { chat: Chat; size: number;
   );
 }
 
+/* ── The chat's case notes (as Moksha Voyage shows them): a button in the header, and the notes under it ── */
+const NOTE_ROWS: { key: keyof ChatMemory; label: string }[] = [
+  { key: "need", label: "Needs" },
+  { key: "urgency", label: "Urgency" },
+  { key: "location", label: "Location" },
+  { key: "preferences", label: "Wishes" },
+  { key: "conclusion", label: "Concluded" },
+  { key: "pending", label: "Pending" },
+  { key: "nextAction", label: "Next step" },
+  { key: "consent", label: "Consent" },
+];
+function CaseNotes({ memory }: { memory: ChatMemory }) {
+  const [open, setOpen] = useState(false);
+  const urgent = /urgent/i.test(memory.urgency || "");
+  return (
+    <span className="relative">
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        aria-expanded={open}
+        className="inline-flex items-center gap-[4px] rounded-full bg-white/15 px-[7px] py-[1px] text-[8.5px] font-semibold text-white ring-1 ring-white/25 transition hover:bg-white/25"
+      >
+        <ClipboardList className="h-[10px] w-[10px]" />
+        Case notes
+        {urgent && <span className="rounded-full bg-red-500 px-[4px] text-[7.5px] font-bold text-white">Urgent</span>}
+        <ChevronDown className={`h-[10px] w-[10px] transition ${open ? "rotate-180" : ""}`} />
+      </button>
+      {open && (
+        <>
+          <button type="button" aria-label="Close case notes" className="fixed inset-0 z-30 cursor-default" onClick={() => setOpen(false)} />
+          <div className="absolute left-0 top-[calc(100%+6px)] z-40 w-[330px] max-w-[80vw] rounded-[12px] border border-[#d6e1f2] bg-white p-[11px] text-left shadow-[0_14px_32px_-10px_rgba(10,43,94,0.45)]">
+            <p className="flex items-center gap-[5px] text-[10px] font-bold text-[#0A2B5E]">
+              <span className="grid h-[18px] w-[18px] place-items-center rounded-full bg-gradient-to-br from-[#ff8a3d] to-[#e85a05] text-white">
+                <ClipboardList className="h-[10px] w-[10px]" />
+              </span>
+              Case notes
+              {memory.updatedAt && <span className="font-normal text-[#94a3b8]">· updated {timeAgo(memory.updatedAt)}</span>}
+            </p>
+            {memory.summary && <p className="mt-[6px] rounded-[8px] bg-[#f3f7fd] px-[8px] py-[6px] text-[10px] leading-[1.45] text-[#1e293b]">{memory.summary}</p>}
+            <dl className="mt-[7px] grid grid-cols-[72px_1fr] gap-x-[8px] gap-y-[3px] text-[10px] leading-[1.4]">
+              {NOTE_ROWS.filter((r) => memory[r.key]).map((r) => (
+                <div key={r.key} className="contents">
+                  <dt className="font-semibold text-[#134698]">{r.label}</dt>
+                  <dd className={r.key === "nextAction" ? "font-semibold text-[#e85a05]" : "text-[#334155]"}>{memory[r.key]}</dd>
+                </div>
+              ))}
+            </dl>
+          </div>
+        </>
+      )}
+    </span>
+  );
+}
+
 /* ── One chat in the list: a card with the name, the time and the last message ── */
 function ChatCard({ chat: c, active, online, onSelect }: { chat: ChatSummary; active: boolean; online: boolean; onSelect: () => void }) {
   const last = c.lastMessage;
+  const named = Boolean(nameOf(c));
   return (
     <button
       type="button"
       onClick={onSelect}
-      style={{ boxShadow: "rgba(0, 0, 0, 0.02) 0px 1px 3px 0px, rgba(27, 31, 35, 0.15) 0px 0px 0px 1px" }}
-      className={`flex w-full items-center gap-[9px] rounded-[10px] border-2 bg-white px-[10px] py-[8px] text-left transition ${
-        active ? "border-[#134698]" : "border-transparent hover:border-[#134698]/20"
+      className={`relative flex w-full items-center gap-[10px] rounded-[10px] border px-[11px] py-[9px] text-left transition ${
+        active ? "border-[#c9d7ee] bg-[#eef3fb]" : "border-[#e6ebf2] bg-white hover:border-[#d3dceb] hover:bg-[#f8fafd]"
       }`}
     >
-      <Avatar chat={c} size={36} online={online} />
+      {/* The chat shown on the right */}
+      {active && <span aria-hidden className="absolute inset-y-[8px] left-0 w-[3px] rounded-r-full bg-[#fd6e15]" />}
+      <Avatar chat={c} size={36} online={online} color={colourOf(c)} />
       <span className="min-w-0 flex-1">
         <span className="flex items-center justify-between gap-2">
-          <span className="truncate text-[10.5px] font-bold text-[#0A2B5E]">{titleOf(c)}</span>
-          <span className={`shrink-0 text-[8px] ${online ? "font-semibold text-[#16a34a]" : "text-[#94a3b8]"}`}>{timeAgo(c.updatedAt)}</span>
+          <span className={`truncate text-[10.5px] font-bold ${named ? "text-[#0A2B5E]" : "text-[#475569]"}`}>{titleOf(c)}</span>
+          <span className={`shrink-0 text-[8px] ${online ? "font-semibold text-[#16a34a]" : "text-[#94a3b8]"}`}>{online ? "Online" : timeAgo(c.updatedAt)}</span>
         </span>
-        <span className="mt-[2px] flex items-center justify-between gap-2">
+        <span className="mt-[3px] flex items-center justify-between gap-2">
           <span className="flex min-w-0 items-center gap-[4px] text-[9px] text-[#64748b]">
             {last?.role === "agent" && !last.event && <CheckCheck className="h-[12px] w-[12px] shrink-0 text-[#e85a05]" />}
             {last?.role === "assistant" && <Bot className="h-[11px] w-[11px] shrink-0 text-[#134698]" />}
@@ -878,13 +1046,18 @@ function ChatCard({ chat: c, active, online, onSelect }: { chat: ChatSummary; ac
               {last ? last.content || (last.files?.length ? `📎 ${last.files[0].label}` : "") : "Filled details, no question yet"}
             </span>
           </span>
-          {isLive(c) ? (
-            <span className="shrink-0 rounded-full bg-[#22c55e] px-[7px] py-[2px] text-[7.5px] font-bold uppercase tracking-wide text-white">Live</span>
-          ) : (
-            c.questionCount > 0 && (
-              <span className="grid h-[16px] min-w-[16px] shrink-0 place-items-center rounded-full bg-[#fd6e15] px-[4px] text-[7.5px] font-bold text-white">{c.questionCount}</span>
-            )
-          )}
+          <span className="flex shrink-0 items-center gap-[4px]">
+            {hasLead(c) && <span className="rounded-[4px] border border-[#fd6e15]/40 bg-[#fff4ec] px-[5px] py-[1px] text-[7.5px] font-bold uppercase tracking-wide text-[#e85a05]">Lead</span>}
+            {isLive(c) ? (
+              <span className="rounded-[4px] bg-[#16a34a] px-[5px] py-[1px] text-[7.5px] font-bold uppercase tracking-wide text-white">Live</span>
+            ) : (
+              c.questionCount > 0 && (
+                <span className="grid h-[15px] min-w-[15px] place-items-center rounded-full bg-[#134698] px-[4px] text-[7.5px] font-bold text-white" title="Questions asked">
+                  {c.questionCount}
+                </span>
+              )
+            )}
+          </span>
         </span>
       </span>
     </button>
@@ -892,7 +1065,9 @@ function ChatCard({ chat: c, active, online, onSelect }: { chat: ChatSummary; ac
 }
 
 /* ── Messages in a row from one person: their name and time above, the avatar beside ── */
-function MessageBlock({ block, chat }: { block: Extract<Block, { kind: "messages" }>; chat: ChatDetail }) {
+function MessageBlock({ block, chat, translated }: { block: Extract<Block, { kind: "messages" }>; chat: ChatDetail; translated?: (string | null)[] | null }) {
+  // (while the chat is shown translated: each message's text in that language, by its place in the chat)
+  const textOf = (m: ChatMessage) => (translated && m.at !== undefined && translated[m.at]) || m.content;
   const visitor = block.role === "user";
   const team = block.role === "agent";
   const first = block.items[0];
@@ -935,9 +1110,9 @@ function MessageBlock({ block, chat }: { block: Extract<Block, { kind: "messages
             {m.flagged && <span className="mb-[3px] block text-[8px] font-bold uppercase tracking-wide text-red-600">Abusive · not shown to the visitor</span>}
             {m.files?.length ? <Attachments files={m.files} light={!visitor} /> : null}
             {!m.content ? null : visitor || team ? (
-              <p className={`whitespace-pre-wrap ${m.files?.length ? "mt-[6px]" : ""}`}>{m.content}</p>
+              <p className={`whitespace-pre-wrap ${m.files?.length ? "mt-[6px]" : ""}`}>{textOf(m)}</p>
             ) : (
-              <MessageText text={m.content} linkClass="font-semibold text-[#ffd3b0] underline underline-offset-2 break-words" />
+              <MessageText text={textOf(m)} linkClass="font-semibold text-[#ffd3b0] underline underline-offset-2 break-words" />
             )}
           </div>
         ))}

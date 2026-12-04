@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { Bot, Check, Clock3, ImageUp, IndianRupee, MessageCircleQuestion, Mic, Palette, PhoneCall, RotateCcw, Save, Settings2, Volume2 } from "lucide-react";
@@ -25,7 +25,8 @@ import { PageHeader, PanelHeader, mutedText, outlineBtn, panel, primaryBtn, ring
  */
 
 // The built-in picture the website shows while no avatar is uploaded
-const DEFAULT_AVATAR = "/images/chatbot/saumya-avatar-namaste.webp";
+// Disha, Design House's assistant (as on the website)
+const DEFAULT_AVATAR = "/images/chatbot/disha-avatar.webp";
 // "Hear this voice" lines until the backend sends the AI Training greeting
 const SAMPLE_HI = "नमस्ते। मैं DH Assist, डिज़ाइन हाउस से। डिज़ाइन हाउस की ओर से आपका स्वागत करती हूँ।";
 const SAMPLE_EN = "Namaste. I'm DH Assist from Design House. Welcome! How may I address you?";
@@ -84,7 +85,7 @@ const complete = (s: Partial<ChatbotSiteSettings>): ChatbotSiteSettings => {
     calls: { ...BUILT_IN_CALLS, ...defaults.calls, ...s.calls },
     callback: { ...BUILT_IN_CALLBACK, ...defaults.callback, ...s.callback },
     generalLimit: s.generalLimit ?? defaults.generalLimit,
-    background: s.background === "white" ? "white" : "default",
+    background: s.background === "white" || s.background === "blueprint" ? s.background : "default",
     budget: { ...BUILT_IN_BUDGET, ...defaults.budget, ...s.budget },
     fairUse: { ...BUILT_IN_FAIR_USE, ...defaults.fairUse, ...s.fairUse },
     offTopicBlock: { ...BUILT_IN_OFFTOPIC_BLOCK, ...defaults.offTopicBlock, ...s.offTopicBlock },
@@ -162,43 +163,52 @@ const formOf = (s: ChatbotSiteSettings): ChatbotSettingsUpdate => ({
   offTopicBlock: { ...BUILT_IN_OFFTOPIC_BLOCK, ...s.offTopicBlock },
 });
 
-/* The website's chat window, small (the same colours and artwork as frontend/components/chatbot/Chatbot.tsx): how a
-   voice call looks with the background chosen */
+/* The website's chat window, small (the same colours as next frontend's components/ui/Chatbot.tsx): how a voice call
+   looks with the background chosen — Design House's navy header with its orange curve, Disha, and the chat below */
+const PREVIEW_BACKDROPS: Record<ChatBackground, CSSProperties> = {
+  default: {
+    backgroundColor: "#f3f6fb",
+    backgroundImage:
+      "url(/chat-skyline.svg), radial-gradient(60% 32% at 100% 0%, rgba(253,110,21,0.13), transparent 70%), linear-gradient(180deg, #fdf9f4 0%, #f7f4f1 22%, #eef3fa 62%, #e8eff9 100%)",
+    backgroundSize: "100% auto, 100% 100%, 100% 100%",
+    backgroundPosition: "bottom, top right, center",
+    backgroundRepeat: "no-repeat",
+  },
+  blueprint: {
+    backgroundColor: "#f3f7fc",
+    backgroundImage:
+      "radial-gradient(55% 32% at 100% 0%, rgba(253,110,21,0.12), transparent 70%), radial-gradient(65% 40% at 0% 100%, rgba(19,70,152,0.14), transparent 70%), radial-gradient(rgba(19,70,152,0.18) 1px, transparent 1.4px), linear-gradient(rgba(19,70,152,0.05) 1px, transparent 1px), linear-gradient(90deg, rgba(19,70,152,0.05) 1px, transparent 1px)",
+    backgroundSize: "100% 100%, 100% 100%, 9px 9px, 45px 45px, 45px 45px",
+  },
+  white: { backgroundColor: "#ffffff" },
+};
 function ChatWindowPreview({ background, name, nameHi, avatar }: { background: ChatBackground; name: string; nameHi: string; avatar: string }) {
-  const white = background === "white";
-  const body = white ? "#ffffff" : "#fdf7ec";
   return (
-    <div className="w-full max-w-[230px] overflow-hidden rounded-[16px] shadow-[0_14px_30px_-12px_rgba(90,14,25,0.45),0_0_0_1px_rgba(143,36,51,0.14)]" style={{ background: body }}>
-      <div className="relative bg-[linear-gradient(135deg,#560d18_0%,#76192a_55%,#8f2433_100%)] px-[10px] pt-[10px] pb-[14px] text-white">
+    <div className="w-full max-w-[230px] overflow-hidden rounded-[16px] bg-white shadow-[0_14px_30px_-12px_rgba(10,43,94,0.45),0_0_0_1px_rgba(19,70,152,0.14)]">
+      <div className="relative bg-[linear-gradient(100deg,#0A2050_0%,#0F2F6B_55%,#1a4fa8_100%)] px-[10px] pt-[10px] pb-[14px] text-white">
         <div className="relative flex items-center gap-[7px]">
-          <span className="h-[30px] w-[30px] shrink-0 overflow-hidden rounded-full bg-[#fff3df] ring-2 ring-[#e8b85a]">
+          <span className="h-[30px] w-[30px] shrink-0 overflow-hidden rounded-full bg-white ring-2 ring-[#fd6e15]/70">
             <Image src={avatar || DEFAULT_AVATAR} alt="" width={60} height={60} unoptimized={!!avatar} className="h-full w-full object-cover" />
           </span>
           <span className="min-w-0">
             <span className="block truncate text-[11px] font-bold leading-tight">{name || "DH Assist"}</span>
-            <span className="block truncate text-[7.5px] font-semibold text-[#fcd98a]">On call · listening</span>
+            <span className="block truncate text-[7.5px] font-semibold text-[#86efac]">On call · listening</span>
           </span>
         </div>
         <svg aria-hidden viewBox="0 0 360 20" preserveAspectRatio="none" className="absolute -bottom-px left-0 h-[10px] w-full">
-          <path d="M0 20V12C80 24 190 -2 360 8V20Z" fill={body} />
-          <path d="M0 12C80 24 190 -2 360 8" fill="none" stroke="#e1aa4b" strokeWidth="2.4" />
+          <path d="M0 20V12C80 24 190 -2 360 8V20Z" fill={background === "white" ? "#ffffff" : "#f3f6fb"} />
+          <path d="M0 12C80 24 190 -2 360 8" fill="none" stroke="#fd6e15" strokeWidth="2.4" />
         </svg>
       </div>
-      <div className={`relative h-[190px] overflow-hidden ${white ? "bg-white" : "bg-[linear-gradient(#fdf7ec,#f7ead3)]"}`}>
-        {!white && (
-          <div aria-hidden className="pointer-events-none absolute inset-0">
-            <div className="absolute -top-8 -left-10 h-28 w-28 bg-contain bg-no-repeat opacity-35" style={{ backgroundImage: "url(/images/chatbot/mandala.svg)" }} />
-            <div className="absolute top-0 right-0 h-[46px] w-[48%] bg-contain bg-right-top bg-no-repeat opacity-75" style={{ backgroundImage: "url(/images/chatbot/temple-top.svg)" }} />
-            <span className="absolute top-[30%] left-1/2 -translate-x-1/2 -translate-y-1/2 text-[90px] leading-none text-[#c99a4a] opacity-[0.07] select-none">ॐ</span>
-            <div className="absolute inset-x-0 bottom-0 h-[62%] bg-bottom bg-no-repeat [background-size:100%_auto]" style={{ backgroundImage: "url(/images/chatbot/bg.svg)" }} />
-          </div>
-        )}
-        <div className="relative space-y-[6px] px-[9px] pt-[6px]">
-          <p className="text-center text-[7.5px] font-semibold tracking-[0.06em] text-[#8a4b16]/80">ॐ शान्तिः शान्तिः शान्तिः</p>
-          <p className="max-w-[85%] rounded-[10px] rounded-tl-[3px] border border-[#ecd9b8] bg-white px-[7px] py-[5px] text-[7.5px] leading-[1.45] text-[#3b2a1a] shadow-[0_2px_6px_-3px_rgba(110,40,20,0.25)]">
-            नमस्ते। मैं {nameHi || "DH Assist"}, डिज़ाइन हाउस से। मैं आपको किस नाम से बुलाऊँ?
+      <div className="relative h-[190px] overflow-hidden" style={PREVIEW_BACKDROPS[background]}>
+        <div className="relative space-y-[6px] px-[9px] pt-[8px]">
+          <p className="max-w-[85%] rounded-[10px] rounded-tl-[3px] bg-white px-[7px] py-[5px] text-[7.5px] leading-[1.45] text-[#1f2d44] shadow-[0_2px_6px_-3px_rgba(10,43,94,0.25)] ring-1 ring-[#e4eaf4]">
+            नमस्ते! डिज़ाइन हाउस में आपका स्वागत है। मैं {nameHi || "डीएच असिस्ट"} हूँ। मैं आपका नाम जान सकती हूँ?
           </p>
-          <p className="ml-auto max-w-[70%] rounded-[10px] rounded-tr-[3px] bg-[linear-gradient(135deg,#76192a,#8f2433)] px-[7px] py-[5px] text-[7.5px] leading-[1.45] text-white">मेरा नाम राहुल है।</p>
+          <p className="ml-auto max-w-[70%] rounded-[10px] rounded-tr-[3px] bg-[linear-gradient(135deg,#1d5bc4,#134698,#0A2B5E)] px-[7px] py-[5px] text-[7.5px] leading-[1.45] text-white">मेरा नाम राहुल है।</p>
+          <p className="max-w-[85%] rounded-[10px] rounded-tl-[3px] bg-white px-[7px] py-[5px] text-[7.5px] leading-[1.45] text-[#1f2d44] shadow-[0_2px_6px_-3px_rgba(10,43,94,0.25)] ring-1 ring-[#e4eaf4]">
+            राहुल जी, आपसे मिलकर अच्छा लगा! बताइए, आपको किस तरह का इंटीरियर चाहिए?
+          </p>
         </div>
       </div>
     </div>
@@ -398,23 +408,16 @@ export default function ChatbotSettingsPage() {
               </Section>
 
               {/* CHAT WINDOW */}
-              <Section icon={Palette} iconBg="bg-[#8f2433]" title="Chat Window" sub="The background visitors see in the chat and voice call">
-                <label className="flex cursor-pointer items-start gap-[10px]">
-                  <input
-                    type="checkbox"
-                    checked={form.background === "white"}
-                    onChange={(e) => set("background", e.target.checked ? "white" : "default")}
-                    className="mt-[2px] h-[14px] w-[14px] accent-[#fd6e15]"
-                  />
-                  <span>
-                    <span className={`block ${rowText}`}>White background</span>
-                    <span className={mutedText}>On: a plain white chat window. Off: the default design — cream with the mandala, temple and ghat artwork.</span>
-                  </span>
-                </label>
-                <div className="grid grid-cols-2 gap-[12px]">
+              <Section icon={Palette} iconBg="bg-[#134698]" title="Chat Window" sub="The background visitors see in the chat and voice call">
+                <p className={mutedText}>
+                  Design House: a soft morning sky over the city skyline, with the brand&apos;s orange and navy light. Blueprint: a drawing sheet&apos;s fine
+                  dot grid in soft blue. White: a plain white chat window.
+                </p>
+                <div className="grid grid-cols-2 gap-[12px] sm:grid-cols-3">
                   {(
                     [
-                      ["default", "Default (template)"],
+                      ["default", "Design House"],
+                      ["blueprint", "Blueprint"],
                       ["white", "White"],
                     ] as const
                   ).map(([value, text]) => {
@@ -769,7 +772,11 @@ export default function ChatbotSettingsPage() {
                   <input type="checkbox" checked={form.callback.otp} onChange={(e) => setCallback({ otp: e.target.checked })} className="mt-[2px] h-[14px] w-[14px] accent-[#fd6e15]" />
                   <span>
                     <span className={`block ${rowText}`}>Confirm the number with a WhatsApp OTP</span>
-                    <span className={mutedText}>For call backs and for <span className={mutedText}>Off: the chatbot notes the callback on the number given, without an OTP (shown yellow in Chatbot Leads).</span>quot;call me now<span className={mutedText}>Off: the chatbot notes the callback on the number given, without an OTP (shown yellow in Chatbot Leads).</span>quot;. Off: the callback is noted, and the call placed, on the number given without an OTP (a callback is shown yellow in Chatbot Leads).</span>
+                    <span className={mutedText}>
+                      On: when a visitor asks for a call back, DH Assist sends a 6-digit code to their WhatsApp and arranges the call back once they say it
+                      (the team then gets the WhatsApp alert, and the visitor the confirmation). Off: the call back is noted on the number given, without a
+                      code.
+                    </span>
                   </span>
                 </label>
                 <div>
