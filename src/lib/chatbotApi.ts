@@ -355,7 +355,14 @@ export type VisitorStatus = "active" | "blocked";
 export type VisitorFilter = "all" | VisitorStatus | "open" | "closed";
 
 export interface ChatVisitor {
+  /** The visitor: their browser's id (or, for a chat from before 5 Dec 2026, that chat's session); an IP for a blocked
+      IP with no chats left */
+  key: string;
   ip: string;
+  /** How many visitors chat from this IP (one Wi-Fi, several people) */
+  sameIp?: number;
+  /** Blocked: this visitor's browser only, or everyone on the IP */
+  blockScope?: "visitor" | "ip";
   name: string;
   phone: string;
   email: string;
@@ -404,7 +411,9 @@ export interface VisitorChat {
 }
 
 export interface ChatVisitorDetail {
+  key: string;
   ip: string;
+  blockScope?: "visitor" | "ip";
   status: VisitorStatus;
   chats: VisitorChat[];
 }
@@ -417,14 +426,18 @@ export const chatVisitorsApi = {
       `/admin/chats/visitors?${new URLSearchParams(Object.entries(q).filter(([, v]) => v) as [string, string][])}`,
       { forceFresh: true },
     ),
-  get: (ip: string) => api.get<ChatVisitorDetail>(ipPath(ip), { forceFresh: true }),
+  /* `key`: a visitor (ChatVisitor.key) — or an IP, for everyone on it (Off-topic Alerts) */
+  get: (key: string) => api.get<ChatVisitorDetail>(ipPath(key), { forceFresh: true }),
   /** hours: blocked for that long (Off-topic Alerts' "24 hours"); left out, until the team lifts it */
-  block: (ip: string, reason?: string, hours?: number) => api.post<null>(`${ipPath(ip)}/block`, { reason, ...(hours ? { hours } : {}) }),
-  unblock: (ip: string) => api.post<null>(`${ipPath(ip)}/unblock`),
+  /** `scope` "ip": everyone on the visitor's IP; otherwise this visitor's browser only */
+  block: (key: string, reason?: string, hours?: number, scope?: "visitor" | "ip") => api.post<null>(`${ipPath(key)}/block`, { reason, ...(hours ? { hours } : {}), ...(scope ? { scope } : {}) }),
+  unblock: (key: string, scope?: "visitor" | "ip") => api.post<null>(`${ipPath(key)}/unblock`, scope ? { scope } : undefined),
   close: (ip: string) => api.post<{ closed: number }>(`${ipPath(ip)}/close`),
   /** Empties the chat (the visitor stays in the list); deleteHistory removes the chats altogether */
   clear: (ip: string, scope: "last" | "all") => api.post<{ cleared: number }>(`${ipPath(ip)}/clear?scope=${scope}`),
   deleteHistory: (ip: string, scope: "last" | "all") => api.delete<{ deleted: number }>(`${ipPath(ip)}/history?scope=${scope}`),
+  /** Every chat of these visitors (ticked in the list), at once */
+  deleteMany: (keys: string[]) => api.post<{ visitors: number; deleted: number }>("/admin/chats/visitors/delete", { keys }),
 };
 
 /* ── From here: the AI Chatbot pages added from the shared admin (Usage, Costs, Settings, Voice Studio, Service Keys,

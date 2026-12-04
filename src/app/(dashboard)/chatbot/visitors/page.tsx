@@ -168,10 +168,10 @@ export default function ChatVisitorsPage() {
   const reload = () => setReloadKey((k) => k + 1);
 
   // The details panel shows the selected visitor, or the first one in the list
-  const selected = useMemo(() => visitors.find((v) => v.ip === selectedIp) ?? visitors[0] ?? null, [visitors, selectedIp]);
+  const selected = useMemo(() => visitors.find((v) => v.key === selectedIp) ?? visitors[0] ?? null, [visitors, selectedIp]);
 
   // The selected visitor's chats (the panel ignores a detail that belongs to someone else)
-  const detailKey = selected ? `${selected.ip}|${reloadKey}` : "";
+  const detailKey = selected ? `${selected.key}|${reloadKey}` : "";
   const [detailLoadedKey, setDetailLoadedKey] = useState("");
   const detailLoading = Boolean(selected) && detailLoadedKey !== detailKey;
 
@@ -179,7 +179,7 @@ export default function ChatVisitorsPage() {
     if (!selected) return;
     let cancelled = false;
     chatVisitorsApi
-      .get(selected.ip)
+      .get(selected.key)
       .then((d) => !cancelled && setDetail(d))
       .catch(() => !cancelled && setDetail(null))
       .finally(() => !cancelled && setDetailLoadedKey(detailKey));
@@ -191,6 +191,25 @@ export default function ChatVisitorsPage() {
   const pageCount = Math.max(1, Math.ceil(visitors.length / PER_PAGE));
   const current = Math.min(page, pageCount);
   const rows = visitors.slice((current - 1) * PER_PAGE, current * PER_PAGE);
+  // Ticked in the list (by IP), for deleting several at once (as in Moksha Voyage)
+  const [ticked, setTicked] = useState<Set<string>>(() => new Set());
+  const allTicked = rows.length > 0 && rows.every((v) => ticked.has(v.key));
+  const tick = (ip: string) =>
+    setTicked((was) => {
+      const next = new Set(was);
+      if (next.has(ip)) next.delete(ip);
+      else next.add(ip);
+      return next;
+    });
+  const tickAll = () =>
+    setTicked((was) => {
+      const next = new Set(was);
+      for (const v of rows) {
+        if (allTicked) next.delete(v.key);
+        else next.add(v.key);
+      }
+      return next;
+    });
 
   const toast = (title: string, icon: "success" | "error" = "success") =>
     Swal.fire({ toast: true, position: "bottom", icon, title, showConfirmButton: false, timer: 2200 });
@@ -208,29 +227,38 @@ export default function ChatVisitorsPage() {
     }
   }, []);
 
+  // This visitor only (their browser: others on the same Wi-Fi chat on), or everyone on their IP (spam, an attack)
   const block = async (v: ChatVisitor) => {
+    const others = (v.sameIp || 0) > 1 ? ` (${(v.sameIp || 0) - 1} other visitor${v.sameIp === 2 ? "" : "s"} chat from it)` : "";
     const res = await Swal.fire({
       title: `Block ${displayName(v)}?`,
-      html: `DH Assist will stop replying to IP <b>${v.ip}</b> until you unblock it.`,
+      html: `<b>Block this visitor</b>: DH Assist stops replying to this visitor's browser only; others on the same Wi-Fi chat on.<br/><br/><b>Block whole IP</b>: everyone on IP <b>${v.ip}</b>${others} is blocked — for spam or an attack.`,
       input: "text",
       inputPlaceholder: "Reason (optional), e.g. spam or abusive messages",
       showCancelButton: true,
-      confirmButtonText: "Block IP",
+      showDenyButton: Boolean(v.chats),
+      confirmButtonText: v.chats ? "Block this visitor" : "Block IP",
+      denyButtonText: "Block whole IP",
       ...confirmColors,
       confirmButtonColor: "#c62828",
+      denyButtonColor: "#7f1d1d",
+      returnInputValueOnDeny: true,
     });
-    if (res.isConfirmed) run(() => chatVisitorsApi.block(v.ip, res.value || undefined), `${v.ip} blocked`);
+    const reason = typeof res.value === "string" && res.value ? res.value : undefined;
+    if (res.isConfirmed) run(() => chatVisitorsApi.block(v.key, reason, undefined, v.chats ? "visitor" : "ip"), v.chats ? `${displayName(v)} blocked` : `${v.ip} blocked`);
+    if (res.isDenied) run(() => chatVisitorsApi.block(v.key, reason, undefined, "ip"), `${v.ip} blocked`);
   };
 
   const unblock = async (v: ChatVisitor) => {
+    const wholeIp = v.blockScope === "ip" || !v.chats;
     const res = await Swal.fire({
       title: `Unblock ${displayName(v)}?`,
-      html: `DH Assist will reply to IP <b>${v.ip}</b> again, and its warnings are reset.`,
+      html: wholeIp ? `DH Assist will reply to everyone on IP <b>${v.ip}</b> again, and its warnings are reset.` : `DH Assist will reply to this visitor again, and their warnings are reset.`,
       showCancelButton: true,
       confirmButtonText: "Unblock",
       ...confirmColors,
     });
-    if (res.isConfirmed) run(() => chatVisitorsApi.unblock(v.ip), `${v.ip} unblocked`);
+    if (res.isConfirmed) run(() => chatVisitorsApi.unblock(v.key, wholeIp ? "ip" : "visitor"), wholeIp ? `${v.ip} unblocked` : `${displayName(v)} unblocked`);
   };
 
   const close = async (v: ChatVisitor) => {
@@ -242,7 +270,7 @@ export default function ChatVisitorsPage() {
       ...confirmColors,
       confirmButtonColor: ORANGE,
     });
-    if (res.isConfirmed) run(() => chatVisitorsApi.close(v.ip), "Chat closed");
+    if (res.isConfirmed) run(() => chatVisitorsApi.close(v.key), "Chat closed");
   };
 
   const clear = async (v: ChatVisitor) => {
@@ -258,14 +286,14 @@ export default function ChatVisitorsPage() {
       confirmButtonColor: ORANGE,
       denyButtonColor: "#e85a05",
     });
-    if (res.isConfirmed) run(() => chatVisitorsApi.clear(v.ip, "last"), "Chat cleared");
-    if (res.isDenied) run(() => chatVisitorsApi.clear(v.ip, "all"), "All chats cleared");
+    if (res.isConfirmed) run(() => chatVisitorsApi.clear(v.key, "last"), "Chat cleared");
+    if (res.isDenied) run(() => chatVisitorsApi.clear(v.key, "all"), "All chats cleared");
   };
 
   const remove = async (v: ChatVisitor) => {
     const res = await Swal.fire({
       title: "Delete chat history?",
-      html: `Delete <b>${displayName(v)}</b>'s last chat, or every chat from IP <b>${v.ip}</b> (${v.chats} chat${v.chats === 1 ? "" : "s"}). Deleting every chat also removes them from this list. This cannot be undone.`,
+      html: `Delete <b>${displayName(v)}</b>'s last chat, or every chat of theirs (${v.chats} chat${v.chats === 1 ? "" : "s"}). Deleting every chat also removes them from this list. This cannot be undone.`,
       icon: "warning",
       showCancelButton: true,
       showDenyButton: v.chats > 1,
@@ -275,8 +303,26 @@ export default function ChatVisitorsPage() {
       confirmButtonColor: "#c62828",
       denyButtonColor: "#7f1d1d",
     });
-    if (res.isConfirmed) run(() => chatVisitorsApi.deleteHistory(v.ip, "last"), "Last chat deleted");
-    if (res.isDenied) run(() => chatVisitorsApi.deleteHistory(v.ip, "all"), "Chat history deleted");
+    if (res.isConfirmed) run(() => chatVisitorsApi.deleteHistory(v.key, "last"), "Last chat deleted");
+    if (res.isDenied) run(() => chatVisitorsApi.deleteHistory(v.key, "all"), "Chat history deleted");
+  };
+
+  // Every chat of the ticked visitors, at once
+  const removeTicked = async () => {
+    const ips = [...ticked];
+    if (!ips.length) return;
+    const res = await Swal.fire({
+      title: `Delete ${ips.length} visitor${ips.length === 1 ? "" : "s"}?`,
+      html: `Every chat from the <b>${ips.length}</b> ticked visitor${ips.length === 1 ? "" : "s"} is deleted, and they leave this list. This cannot be undone.`,
+      icon: "warning",
+      showCancelButton: true,
+      confirmButtonText: `Delete ${ips.length}`,
+      ...confirmColors,
+      confirmButtonColor: "#c62828",
+    });
+    if (!res.isConfirmed) return;
+    await run(() => chatVisitorsApi.deleteMany(ips), `${ips.length} visitor${ips.length === 1 ? "" : "s"} deleted`);
+    setTicked(new Set());
   };
 
   const copyIp = (ip: string) => {
@@ -395,6 +441,25 @@ export default function ChatVisitorsPage() {
               >
                 Clear
               </button>
+              {ticked.size > 0 && (
+                <>
+                  <button
+                    type="button"
+                    onClick={removeTicked}
+                    disabled={busy}
+                    className="inline-flex h-[30px] items-center gap-[5px] rounded-[5px] border border-[#c62828] bg-[#c62828] px-[12px] text-[9.5px] font-semibold text-white transition hover:bg-[#a51f1f] disabled:opacity-50"
+                  >
+                    <Trash2 className="h-[12px] w-[12px]" /> Delete selected ({ticked.size})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setTicked(new Set())}
+                    className="h-[30px] rounded-[5px] border border-[#e5e6e2] bg-white px-[10px] text-[9.5px] font-semibold text-[#6c7587] transition hover:border-[#0A2B5E]"
+                  >
+                    Untick all
+                  </button>
+                </>
+              )}
             </div>
 
             <div className="overflow-x-auto">
@@ -406,7 +471,20 @@ export default function ChatVisitorsPage() {
                         key={h}
                         className={`whitespace-nowrap px-[12px] py-[6px] text-[7.5px] font-bold uppercase tracking-wide text-white ${i === all.length - 1 ? "text-right" : ""}`}
                       >
-                        {h}
+                        {i === 0 ? (
+                          <label className="inline-flex cursor-pointer items-center gap-[6px]">
+                            <input
+                              type="checkbox"
+                              checked={allTicked}
+                              onChange={tickAll}
+                              aria-label="Tick every visitor on this page"
+                              className="h-[12px] w-[12px] cursor-pointer accent-[#fd6e15]"
+                            />
+                            {h}
+                          </label>
+                        ) : (
+                          h
+                        )}
                       </th>
                     ))}
                   </tr>
@@ -432,17 +510,28 @@ export default function ChatVisitorsPage() {
                     </tr>
                   ) : (
                     rows.map((v, i) => {
-                      const isSelected = selected?.ip === v.ip;
+                      const isSelected = selected?.key === v.key;
                       return (
                         <tr
-                          key={v.ip}
-                          onClick={() => setSelectedIp(v.ip)}
+                          key={v.key}
+                          onClick={() => setSelectedIp(v.key)}
                           className={`cursor-pointer transition ${isSelected ? "bg-[#fff8f2]" : "hover:bg-slate-50/80"}`}
                         >
-                          <td className="px-[12px] py-[8px] text-[8px] font-semibold text-[#6c7587]">{(current - 1) * PER_PAGE + i + 1}</td>
+                          <td className="px-[12px] py-[8px] text-[8px] font-semibold text-[#6c7587]" onClick={(e) => e.stopPropagation()}>
+                            <label className="inline-flex cursor-pointer items-center gap-[6px]">
+                              <input
+                                type="checkbox"
+                                checked={ticked.has(v.key)}
+                                onChange={() => tick(v.key)}
+                                aria-label={`Tick ${v.ip}`}
+                                className="h-[12px] w-[12px] cursor-pointer accent-[#fd6e15]"
+                              />
+                              {(current - 1) * PER_PAGE + i + 1}
+                            </label>
+                          </td>
                           <td className="px-[12px] py-[8px]">
                             <span className="flex min-w-[170px] items-center gap-[9px]">
-                              <span className={`grid h-[30px] w-[30px] shrink-0 place-items-center rounded-full text-[7.5px] font-bold text-white ${avatarOf(v.ip)}`}>{initials(v)}</span>
+                              <span className={`grid h-[30px] w-[30px] shrink-0 place-items-center rounded-full text-[7.5px] font-bold text-white ${avatarOf(v.key)}`}>{initials(v)}</span>
                               <span className="min-w-0 leading-tight">
                                 <span className="block truncate text-[8px] font-bold text-[#0A2B5E]">{displayName(v)}</span>
                                 <span className="block truncate text-[7px] text-[#6c7587]">{v.phone || v.email || "No contact shared"}</span>
@@ -451,6 +540,11 @@ export default function ChatVisitorsPage() {
                           </td>
                           <td className="whitespace-nowrap px-[12px] py-[8px]">
                             <span className="inline-flex items-center rounded-[4px] border border-[#c9d6ec] bg-[#eef3fb] px-[6px] py-[1px] font-mono text-[7.5px] font-semibold text-[#0A2B5E]">{v.ip}</span>
+                            {(v.sameIp || 0) > 1 && (
+                              <span className="mt-[2px] block text-[6.5px] font-semibold text-[#b45309]" title="Visitors sharing this IP (one Wi-Fi, several people)">
+                                {v.sameIp} visitors on this IP
+                              </span>
+                            )}
                           </td>
                           <td className="whitespace-nowrap px-[12px] py-[8px]">
                             <StatusPill status={v.status} />
@@ -476,7 +570,7 @@ export default function ChatVisitorsPage() {
                               <button
                                 type="button"
                                 title="View chat"
-                                onClick={() => setSelectedIp(v.ip)}
+                                onClick={() => setSelectedIp(v.key)}
                                 className={`${iconBtn} border-[#0A2B5E]/25 bg-[#0A2B5E]/10 text-[#0A2B5E] shadow-[0_2px_6px_rgba(10,43,94,0.12)] hover:bg-[#0A2B5E]/20`}
                               >
                                 <Eye className="h-[12px] w-[12px]" />
@@ -593,7 +687,7 @@ export default function ChatVisitorsPage() {
             ) : (
               <>
                 <div className="flex items-center gap-[10px] px-[14px] pt-[12px]">
-                  <span className={`grid h-[42px] w-[42px] shrink-0 place-items-center rounded-full text-[9px] font-bold text-white ${avatarOf(selected.ip)}`}>{initials(selected)}</span>
+                  <span className={`grid h-[42px] w-[42px] shrink-0 place-items-center rounded-full text-[9px] font-bold text-white ${avatarOf(selected.key)}`}>{initials(selected)}</span>
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-[9.5px] font-bold text-[#0A2B5E]">{displayName(selected)}</p>
                     <button
@@ -651,7 +745,7 @@ export default function ChatVisitorsPage() {
                 {/* Chat history */}
                 <p className="mx-[14px] mt-[12px] text-[7.5px] font-bold uppercase tracking-wide text-[#0A2B5E]">Chat History</p>
                 <div className="mx-[14px] mt-[6px] max-h-[360px] min-h-[120px] overflow-y-auto rounded-[8px] border border-[#e3e9f3] bg-[#f4f7fb] p-[8px]">
-                  {!detail || detail.ip !== selected.ip ? (
+                  {!detail || detail.key !== selected.key ? (
                     <p className="py-[20px] text-center text-[8px] text-[#6c7587]">{detailLoading ? "Loading chat…" : "No messages."}</p>
                   ) : (
                     detail.chats.map((c) => (

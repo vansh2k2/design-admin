@@ -173,8 +173,8 @@ const LIVE_API_PREFIXES = [
   "/auth",
   "/featured-services",
   "/service-details",
-  // Voice Studio and Service Keys & Credits (the chatbot's voice, its keys and the Cartesia accounts)
-  "/admin/chatbot/settings",
+  // AI Chatbot (Voice Studio, Cost Analytics, Usage…), Service Keys & Credits and the Cartesia accounts
+  "/admin/chatbot",
   "/admin/service-keys",
   "/admin/cartesia-keys",
 ];
