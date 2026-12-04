@@ -1,6 +1,7 @@
 import { api } from "./api";
 
-export type WhatsAppTemplateType = "contact" | "booking" | "career";
+// (callback_*: the website chatbot's call back — its code, the visitor's confirmation and the team's alert)
+export type WhatsAppTemplateType = "contact" | "booking" | "career" | "callback_otp" | "callback" | "callback_admin";
 
 export interface TemplatePlaceholder {
   key: string;
