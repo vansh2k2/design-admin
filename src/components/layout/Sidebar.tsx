@@ -1,6 +1,7 @@
 "use client";
 
-import { Suspense, useState } from "react";
+import { Suspense, useRef, useState } from "react";
+import type { PointerEvent as ReactPointerEvent } from "react";
 import Link from "next/link";
 import {
   usePathname,
@@ -69,6 +70,43 @@ function SidebarContent({
   const searchParams = useSearchParams();
   // Dropdown groups the admin opened/closed by hand; otherwise a group is open while one of its pages is
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
+  // Liquid glass under the mouse: moved by hand (no re-render per mouse move)
+  const navRef = useRef<HTMLElement>(null);
+  const glassRef = useRef<HTMLDivElement>(null);
+  const glassOn = useRef<HTMLElement | null>(null);
+  const glassTo = (e: ReactPointerEvent) => {
+    const nav = navRef.current;
+    const glass = glassRef.current;
+    if (!nav || !glass || e.pointerType === "touch") return;
+    const item = (e.target as HTMLElement).closest<HTMLElement>("[data-glass]");
+    if (!item || !nav.contains(item)) return;
+    if (item === glassOn.current) return;
+    const n = nav.getBoundingClientRect();
+    const r = item.getBoundingClientRect();
+    const appearing = !glassOn.current;
+    glassOn.current = item;
+    // From nothing it appears where the mouse is; from one item to the next it flows
+    if (appearing) glass.style.transition = "none";
+    glass.style.transform = `translate3d(${r.left - n.left + nav.scrollLeft}px, ${r.top - n.top + nav.scrollTop}px, 0)`;
+    glass.style.width = `${r.width}px`;
+    glass.style.height = `${r.height}px`;
+    if (appearing) {
+      void glass.offsetWidth;
+      glass.style.transition = "";
+    }
+    glass.style.opacity = "1";
+  };
+  const glassLight = (e: ReactPointerEvent) => {
+    const glass = glassRef.current;
+    if (!glass || !glassOn.current) return;
+    const g = glass.getBoundingClientRect();
+    glass.style.setProperty("--mx", `${e.clientX - g.left}px`);
+    glass.style.setProperty("--my", `${e.clientY - g.top}px`);
+  };
+  const glassAway = () => {
+    glassOn.current = null;
+    if (glassRef.current) glassRef.current.style.opacity = "0";
+  };
 
   const renderItem = (item: NavItem) => {
     const Icon = item.icon;
@@ -83,7 +121,8 @@ function SidebarContent({
             suppressHydrationWarning
             onClick={() => setOpenGroups((g) => ({ ...g, [item.label]: !open }))}
             aria-expanded={open}
-            className={`flex h-[31px] w-full items-center gap-[6px] rounded-[7px] px-[9px] text-left text-[12px] font-medium transition-all duration-150 ${childActive ? "text-white" : "text-[#F2F5F7] hover:bg-white/[0.07] hover:text-white"
+            data-glass
+            className={`relative flex h-[31px] w-full items-center gap-[6px] rounded-[7px] px-[9px] text-left text-[12px] font-medium transition-all duration-150 ${childActive ? "text-white" : "text-[#F2F5F7] hover:text-white"
               }`}
           >
             <span className="grid h-[21px] w-[21px] shrink-0 place-items-center">
@@ -210,6 +249,7 @@ function SidebarContent({
         key={item.label}
         href={item.href}
         onClick={onNavigate}
+        data-glass
         className={`
           relative
           flex
@@ -226,28 +266,16 @@ function SidebarContent({
 
           ${active
             ? `
-                bg-[linear-gradient(90deg,#fd6e15_0%,#E9902B_100%)]
+                nav-glass-active
                 text-white
-                shadow-[0_3px_10px_rgba(0,0,0,0.32)]
               `
             : `
                 text-[#F2F5F7]
-                hover:bg-white/[0.07]
                 hover:text-white
               `
           }
         `}
       >
-        {active && (
-          <span
-            className="
-              pointer-events-none
-              absolute
-              inset-0
-              bg-[linear-gradient(180deg,rgba(255,255,255,0.10),transparent)]
-            "
-          />
-        )}
 
         <span className="relative z-10 contents">
           {content}
@@ -332,6 +360,10 @@ function SidebarContent({
 
       {/* NAVIGATION */}
       <nav
+        ref={navRef}
+        onPointerOver={glassTo}
+        onPointerMove={glassLight}
+        onPointerLeave={glassAway}
         className="
           relative
           z-10
@@ -346,6 +378,9 @@ function SidebarContent({
           [&::-webkit-scrollbar]:hidden
         "
       >
+        {/* Liquid glass: one frosted pill that flows to the item under the mouse (a springy glide), its light following the pointer */}
+        <div ref={glassRef} className="nav-liquid-glass" aria-hidden />
+
         {NAV_SECTIONS.map(
           (
             section,
