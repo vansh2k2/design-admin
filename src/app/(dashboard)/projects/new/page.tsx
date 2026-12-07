@@ -11,6 +11,7 @@ import {
   DEFAULT_PROJECT_CATEGORIES,
   DEFAULT_PROJECT_LOCATIONS,
 } from "@/lib/projectsApi";
+import { uploadApi } from "@/lib/uploadApi";
 import {
   ArrowLeft,
   Building2,
@@ -54,21 +55,8 @@ function showWarning(msg: string) {
   });
 }
 
-const AVAILABLE_IMAGES = [
-  { label: "P1: Reception Lobby", src: "/newproject/p1.png" },
-  { label: "P2: Axis Reception", src: "/newproject/p2.png" },
-  { label: "P3: DLF Corporate", src: "/newproject/p3.png" },
-  { label: "P4: Trends Retail", src: "/newproject/p4.png" },
-  { label: "P5: The Palate", src: "/newproject/p5.png" },
-  { label: "P6: Organic Expo", src: "/newproject/p6.png" },
-  { label: "P7: Mall Kiosk", src: "/newproject/p7.png" },
-  { label: "P8: Corporate Signage", src: "/newproject/p8.png" },
-  { label: "P9: Office Fit-Out", src: "/newproject/p9.png" },
-  { label: "P10: Hotel Interiors", src: "/newproject/p10.png" },
-  { label: "P11: Luxury Residence", src: "/newproject/p11.png" },
-  { label: "P12: City Lounge", src: "/newproject/p12.png" },
-  { label: "PB: Diverse Spaces", src: "/newproject/pb.png" },
-];
+// The location dropdown's last option: type the location instead
+const CUSTOM_LOCATION = "__custom__";
 
 function AddEditProjectContent() {
   const router = useRouter();
@@ -97,6 +85,9 @@ function AddEditProjectContent() {
 
   const [isLoading, setIsLoading] = useState(Boolean(editId));
   const [isSaving, setIsSaving] = useState(false);
+  const [isUploading, setIsUploading] = useState(false);
+  // "Custom location…" picked (or a saved location that isn't in the list): typed in a box under the dropdown
+  const [customLocation, setCustomLocation] = useState(false);
   const [isHrefDetached, setIsHrefDetached] = useState(false);
 
   // Load existing project if editing
@@ -127,6 +118,7 @@ function AddEditProjectContent() {
             metaDescription: project.metaDescription || project.description || "",
             metaKeywords: project.metaKeywords || "",
           });
+          setCustomLocation(Boolean(project.location) && !DEFAULT_PROJECT_LOCATIONS.includes(project.location));
           setIsHrefDetached(true);
         } else {
           showError("Project not found");
@@ -167,15 +159,20 @@ function AddEditProjectContent() {
     }
   };
 
-  const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  // The photo goes to Cloudinary (design-house/projects); the project keeps its address
+  const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (file) {
-      const reader = new FileReader();
-      reader.onload = (ev) => {
-        const result = ev.target?.result as string;
-        setFormData((prev) => ({ ...prev, image: result }));
-      };
-      reader.readAsDataURL(file);
+    e.target.value = "";
+    if (!file) return;
+    setIsUploading(true);
+    try {
+      const res = await uploadApi.file(file, "design-house/projects");
+      setFormData((prev) => ({ ...prev, image: res.url }));
+      showSuccess("Image uploaded — click Update Project to save");
+    } catch (err) {
+      showError(err instanceof Error ? err.message : "Image upload failed");
+    } finally {
+      setIsUploading(false);
     }
   };
 
@@ -280,7 +277,7 @@ function AddEditProjectContent() {
 
             <button
               type="submit"
-              disabled={isSaving}
+              disabled={isSaving || isUploading}
               className="flex h-[30px] items-center justify-center gap-[5px] rounded-[6px] bg-[#4B1426] px-[16px] text-[8.5px] font-semibold text-white shadow-[0_5px_12px_rgba(75,20,38,0.25)] transition hover:bg-[#3a0f1d] disabled:opacity-50"
             >
               <Save className="h-[12px] w-[12px]" strokeWidth={1.8} />
@@ -337,8 +334,12 @@ function AddEditProjectContent() {
                       Project Location <span className="text-red-500">*</span>
                     </label>
                     <select
-                      value={formData.location}
-                      onChange={(e) => setFormData({ ...formData, location: e.target.value })}
+                      value={customLocation ? CUSTOM_LOCATION : formData.location}
+                      onChange={(e) => {
+                        const custom = e.target.value === CUSTOM_LOCATION;
+                        setCustomLocation(custom);
+                        setFormData({ ...formData, location: custom ? "" : e.target.value });
+                      }}
                       className="h-[34px] w-full rounded-[6px] border border-slate-300 bg-white px-3 text-[11px] font-medium text-slate-800 outline-none transition focus:border-[#134698] cursor-pointer"
                     >
                       {DEFAULT_PROJECT_LOCATIONS.map((loc) => (
@@ -346,7 +347,19 @@ function AddEditProjectContent() {
                           {loc}
                         </option>
                       ))}
+                      <option value={CUSTOM_LOCATION}>Custom location…</option>
                     </select>
+                    {customLocation && (
+                      <input
+                        type="text"
+                        required
+                        autoFocus
+                        value={formData.location}
+                        onChange={(e) => setFormData({ ...formData, location: e.target.value })}
+                        placeholder="e.g. Jaipur, Rajasthan"
+                        className="mt-2 h-[34px] w-full rounded-[6px] border border-slate-300 bg-white px-3 text-[11px] font-medium text-slate-800 outline-none transition focus:border-[#134698]"
+                      />
+                    )}
                   </div>
                 </div>
 
@@ -369,19 +382,6 @@ function AddEditProjectContent() {
                   <p className="mt-1 text-[7.5px] text-slate-500">
                     URL to open when clicking the project card on the live frontend.
                   </p>
-                </div>
-
-                <div>
-                  <label className="block text-[8.5px] font-bold text-slate-700 uppercase tracking-wider mb-1">
-                    Project Summary / Scope of Work
-                  </label>
-                  <textarea
-                    rows={3}
-                    value={formData.description}
-                    onChange={(e) => setFormData({ ...formData, description: e.target.value })}
-                    placeholder="Brief description of the design, architectural elements, turnkey fabrication and execution scope..."
-                    className="w-full rounded-[6px] border border-slate-300 bg-white p-3 text-[11px] font-medium text-slate-800 outline-none transition focus:border-[#134698]"
-                  />
                 </div>
               </div>
             </div>
@@ -429,38 +429,13 @@ function AddEditProjectContent() {
                       />
                       <button
                         type="button"
+                        disabled={isUploading}
                         onClick={() => fileInputRef.current?.click()}
-                        className="inline-flex h-[28px] items-center gap-1.5 rounded-[5px] border border-slate-300 bg-slate-50 px-3 text-[8.5px] font-bold text-slate-700 hover:bg-slate-100 transition"
+                        className="inline-flex h-[28px] items-center gap-1.5 rounded-[5px] border border-slate-300 bg-slate-50 px-3 text-[8.5px] font-bold text-slate-700 hover:bg-slate-100 transition disabled:opacity-60"
                       >
-                        <Upload className="h-3 w-3" /> Upload Custom Image
+                        <Upload className="h-3 w-3" /> {isUploading ? "Uploading…" : "Upload Custom Image"}
                       </button>
                     </div>
-                  </div>
-                </div>
-
-                {/* Quick Presets */}
-                <div>
-                  <label className="block text-[8px] font-bold text-slate-600 uppercase mb-1.5">
-                    Or select from Design House Projects Library:
-                  </label>
-                  <div className="grid grid-cols-4 sm:grid-cols-7 gap-2">
-                    {AVAILABLE_IMAGES.map((img) => (
-                      <button
-                        type="button"
-                        key={img.src}
-                        onClick={() => setFormData({ ...formData, image: img.src })}
-                        className={`group relative h-[48px] rounded-[5px] overflow-hidden border transition ${
-                          formData.image === img.src
-                            ? "border-[#134698] ring-2 ring-[#134698]/30 shadow-xs"
-                            : "border-slate-200 hover:border-slate-400 opacity-80 hover:opacity-100"
-                        }`}
-                      >
-                        <img src={img.src} alt={img.label} className="h-full w-full object-cover" />
-                        <span className="absolute bottom-0 inset-x-0 bg-black/70 py-0.5 text-[6.5px] font-bold text-white text-center truncate">
-                          {img.label.split(":")[0]}
-                        </span>
-                      </button>
-                    ))}
                   </div>
                 </div>
 
@@ -563,7 +538,7 @@ function AddEditProjectContent() {
 
                 <button
                   type="submit"
-                  disabled={isSaving}
+                  disabled={isSaving || isUploading}
                   className="mt-2 flex h-[34px] w-full items-center justify-center gap-1.5 rounded-[6px] bg-[#134698] text-[9.5px] font-bold text-white shadow-xs transition hover:bg-[#0c2e68] disabled:opacity-50"
                 >
                   <Save className="h-3.5 w-3.5" />

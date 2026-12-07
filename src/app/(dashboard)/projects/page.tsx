@@ -46,6 +46,7 @@ export default function ProjectsManagementPage() {
   const router = useRouter();
   const [projectsList, setProjectsList] = useState<ProjectItem[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
 
   // Filters
   const [searchQuery, setSearchQuery] = useState("");
@@ -56,10 +57,12 @@ export default function ProjectsManagementPage() {
   const loadProjects = async () => {
     try {
       setLoading(true);
+      setLoadError("");
       const list = await projectsApi.list();
       setProjectsList(list);
     } catch (e) {
-      console.error("Failed to load projects:", e);
+      // Shown in the table, with a Try again button
+      setLoadError(e instanceof Error ? e.message : "Please check the backend is running.");
     } finally {
       setLoading(false);
     }
@@ -115,17 +118,27 @@ export default function ProjectsManagementPage() {
     });
 
     if (result.isConfirmed) {
-      const reset = await projectsApi.resetDefaults();
-      setProjectsList(reset);
-      Swal.fire({
-        icon: "success",
-        title: "Reset Successful",
-        text: "Projects restored to default 9 showcase entries.",
-        timer: 1500,
-        showConfirmButton: false,
-      });
+      try {
+        const reset = await projectsApi.resetDefaults();
+        setProjectsList(reset);
+        Swal.fire({
+          icon: "success",
+          title: "Reset Successful",
+          text: "Projects restored to default 9 showcase entries.",
+          timer: 1500,
+          showConfirmButton: false,
+        });
+      } catch (err) {
+        Swal.fire({ icon: "error", title: "Reset Failed", text: err instanceof Error ? err.message : "Could not reset projects" });
+      }
     }
   };
+
+  // The list's locations and any custom ones typed into a project
+  const locationOptions = useMemo(
+    () => [...new Set([...DEFAULT_PROJECT_LOCATIONS, ...projectsList.map((p) => p.location).filter(Boolean)])],
+    [projectsList]
+  );
 
   // Filtered projects
   const filteredProjects = useMemo(() => {
@@ -366,8 +379,8 @@ export default function ProjectsManagementPage() {
               aria-label="Filter by Location"
               className="h-[32px] rounded-[6px] border border-[#d9dee6] bg-white px-2.5 text-[10.5px] font-semibold text-[#1e293b] outline-none cursor-pointer focus:border-[#134698]"
             >
-              <option value="">All Locations ({DEFAULT_PROJECT_LOCATIONS.length})</option>
-              {DEFAULT_PROJECT_LOCATIONS.map((loc) => (
+              <option value="">All Locations ({locationOptions.length})</option>
+              {locationOptions.map((loc) => (
                 <option key={loc} value={loc}>
                   {loc}
                 </option>
@@ -463,6 +476,15 @@ export default function ProjectsManagementPage() {
                     <tr>
                       <td colSpan={6} className="py-12 text-center text-[12px] font-medium text-slate-500">
                         Loading projects...
+                      </td>
+                    </tr>
+                  ) : loadError ? (
+                    <tr>
+                      <td colSpan={6} className="py-12 text-center text-[12px] font-medium text-red-600">
+                        Could not load projects: {loadError}{" "}
+                        <button type="button" onClick={loadProjects} className="font-bold underline">
+                          Try again
+                        </button>
                       </td>
                     </tr>
                   ) : filteredProjects.length === 0 ? (

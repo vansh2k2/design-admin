@@ -167,6 +167,8 @@ const LIVE_API_PREFIXES = [
   "/home-sections",
   // The service pages' sections (Pages & CMS → a service page)
   "/service-pages",
+  // The Projects page's cards (Our Projects & Portfolio)
+  "/site-projects",
   "/website/home/testimonials-carousel",
   "/seo-audit",
   "/seo",
