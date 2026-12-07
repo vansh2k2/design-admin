@@ -57,6 +57,16 @@ export function SectionFieldsEditor({
     return <AchievementsFields />;
   }
 
+  // A service page's section (/services/<slug>): schema-driven form, saved to the backend (/service-pages)
+  if (typeof section.serviceSlug === "string" && typeof section.serviceSection === "string") {
+    return (
+      <SchemaSectionFields
+        sectionKey={section.serviceSection}
+        endpoint={`/service-pages/${section.serviceSlug}/sections/${section.serviceSection}`}
+      />
+    );
+  }
+
   // Home sections with a schema-driven form (content and images saved to the backend)
   const schemaKey = schemaSectionFor(section);
   if (schemaKey) {

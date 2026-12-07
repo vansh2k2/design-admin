@@ -8,7 +8,8 @@ import { uploadApi } from "@/lib/uploadApi";
 import { FieldLabel, ImageWithAltField, SelectField, TextInput, Textarea } from "../fields";
 
 /* Form built from a section's field schema (sent by the backend with GET /home-sections/:key?schema=1)
-   and saved with PUT /home-sections/:key. Field types mirror backend/src/modules/home-sections/homeSections.schema.js. */
+   and saved with PUT /home-sections/:key. Field types mirror backend/src/modules/home-sections/homeSections.schema.js.
+   `endpoint` points it at another section with the same API, e.g. a service page's (/service-pages/:slug/sections/:key). */
 
 type Json = Record<string, unknown>;
 
@@ -70,7 +71,7 @@ const Card = ({ children }: { children: ReactNode }) => (
 
 const smallBtn = "grid h-[26px] w-[26px] place-items-center rounded-[4px] text-[#475569] transition hover:bg-slate-100 disabled:opacity-30";
 
-export function SchemaSectionFields({ sectionKey }: { sectionKey: string }) {
+export function SchemaSectionFields({ sectionKey, endpoint = `/home-sections/${sectionKey}` }: { sectionKey: string; endpoint?: string }) {
   const [section, setSection] = useState<SectionResponse | null>(null);
   const [content, setContent] = useState<Json>({});
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -80,7 +81,7 @@ export function SchemaSectionFields({ sectionKey }: { sectionKey: string }) {
 
   useEffect(() => {
     api
-      .get<Partial<SectionResponse>>(`/home-sections/${sectionKey}?schema=1`)
+      .get<Partial<SectionResponse>>(`${endpoint}?schema=1`)
       .then((res) => {
         if (!res || !Array.isArray(res.fields) || !res.content) {
           setLoadError("Could not load the section from the server. Refresh the page; if it persists, check the backend is running.");
@@ -90,7 +91,7 @@ export function SchemaSectionFields({ sectionKey }: { sectionKey: string }) {
         setContent(res.content);
       })
       .catch((err) => setLoadError(err instanceof ApiRequestError ? err.message : "Could not load the section."));
-  }, [sectionKey]);
+  }, [endpoint]);
 
   const set = (path: Path, value: unknown) => {
     setContent((c) => setIn(c, path, value) as Json);
@@ -100,7 +101,7 @@ export function SchemaSectionFields({ sectionKey }: { sectionKey: string }) {
   const save = async () => {
     setSaving(true);
     try {
-      const saved = await api.put<SectionResponse>(`/home-sections/${sectionKey}`, { content });
+      const saved = await api.put<SectionResponse>(endpoint, { content });
       setSection(saved);
       setContent(saved.content);
       setDirty(false);

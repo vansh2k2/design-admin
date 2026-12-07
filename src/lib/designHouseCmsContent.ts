@@ -1114,6 +1114,33 @@ export const dhServicesSections: Section[] = [
   },
 ];
 
+/*
+ * The service pages of the website (/services/<slug>): their own sections, in page order. Each one is edited with
+ * the form the backend sends (backend/src/modules/service-pages, same keys) and saved there with its own button;
+ * the form starts from what the page shows now. Three designs: the Corporate one (Corporate, Retail Showrooms,
+ * Restaurant, Residential, ENSIS), the banner one (Exhibition Stalls) and the showcase one (Kiosks, Display
+ * Fixtures, Signage, Manufacturing).
+ */
+const SERVICE_SECTION_NAMES: Record<string, string> = {
+  banner: "Hero Banner",
+  overview: "Overview",
+  offer: "What We Offer",
+  benefits: "Why Choose Us",
+  process: "Our Process",
+  projects: "Featured Projects",
+  idealFor: "Ideal For (Industries)",
+  faqs: "FAQs",
+  cta: "Call to Action Band",
+};
+
+const CORPORATE_DESIGN = ["banner", "overview", "offer", "benefits", "process", "projects", "faqs", "cta"];
+const BANNER_DESIGN = ["banner", "overview", "offer", "benefits", "process", "projects", "faqs", "cta"];
+const SHOWCASE_DESIGN = ["banner", "overview", "process", "projects", "idealFor", "faqs", "cta"];
+
+const serviceSections = (slug: string, keys: string[]): Section[] =>
+  keys.map((key) => ({ key: `service-${key}`, name: SERVICE_SECTION_NAMES[key], enabled: true, serviceSlug: slug, serviceSection: key }));
+
+// Older pages that aren't on the website any more keep their generic sections
 interface ServiceSeed {
   title: string;
   highlight: string;
@@ -1146,18 +1173,19 @@ function servicePage(seed: ServiceSeed): Section[] {
 }
 
 export const dhServicePages: Record<string, Section[]> = {
-  retailInteriorPage: servicePage({ title: "Retail", highlight: "Interior", intro: "We design and execute retail spaces that enhance brand visibility and convert footfall into revenue — showrooms, malls, high-street stores and brand outlets.", image: img.heroRetail, offerings: ["Store layout & customer journey", "Custom fixtures & display walls", "Lighting & ceiling design", "Facade & signage", "Multi-store rollouts"], gallery: ["retail-fashion-store.jpg", "retail-footwear-store.jpg", "retail-wooden-shelving.jpg", "retail-luxury-display.jpg"] }),
-  corporateInteriorPage: servicePage({ title: "Corporate", highlight: "Interior", intro: "Functional, future-ready workspaces that boost efficiency, collaboration and growth — offices, co-working spaces and corporate HQs.", image: img.heroCorporate, offerings: ["Space planning", "Workstations & cabins", "Meeting & conference rooms", "Breakout & amenity zones", "MEP & civil works"], gallery: ["corporate-office-open-plan.jpg", "corporate-office-lounge.jpg", "office-workstations.jpg", "md-cabin-executive.jpg"] }),
-  restaurantInteriorPage: servicePage({ title: "Restaurant", highlight: "Interior", intro: "Immersive dining environments that elevate customer experience and strengthen your brand — restaurants, cafes, QSRs, fine dining and food courts.", image: img.heroRestaurant, offerings: ["Concept & theme design", "Seating & bar counters", "Kitchen planning", "Ambient & accent lighting", "Modular restaurant furniture"], gallery: ["restaurant-dining-hall.jpg", "restaurant-warm-interior.webp"] }),
+  corporateInteriorPage: serviceSections("corporate-interiors", CORPORATE_DESIGN),
+  retailInteriorPage: serviceSections("retail-showrooms", CORPORATE_DESIGN),
+  restaurantInteriorPage: serviceSections("restaurant-interiors", CORPORATE_DESIGN),
+  exhibitionsPage: serviceSections("exhibition-stalls", BANNER_DESIGN),
+  retailKioskPage: serviceSections("retail-kiosks", SHOWCASE_DESIGN),
+  retailDisplayPage: serviceSections("display-fixtures", SHOWCASE_DESIGN),
+  signagePage: serviceSections("signage-branding", SHOWCASE_DESIGN),
+  manufacturingPage: serviceSections("manufacturing-execution", SHOWCASE_DESIGN),
+  residentialInteriorPage: serviceSections("residential-interiors", CORPORATE_DESIGN),
+  // ENSIS has no "What We Offer" cards
+  ensisPage: serviceSections("ensis", CORPORATE_DESIGN.filter((key) => key !== "offer")),
   shopInShopPage: servicePage({ title: "Shop in", highlight: "Shop", intro: "Branded shop-in-shop counters and displays for department stores and multi-brand outlets, built to your brand guidelines.", image: img.project("retail-luxury-display.jpg"), offerings: ["Brand counters", "Wall bays & gondolas", "Backlit graphics", "Rollout across stores"], gallery: ["retail-luxury-display.jpg", "retail-display-gondolas.jpg"] }),
-  retailDisplayPage: servicePage({ title: "Retail Display", highlight: "Merchandising", intro: "Strategic visual merchandising, gondolas, wall bays and custom fixtures that drive sales.", image: "/images/dh/whatwedo/1770963781533.jpg", offerings: ["Gondolas & wall bays", "Acrylic displays", "Window displays", "Seasonal display concepts"], gallery: ["retail-display-gondolas.jpg", "retail-wooden-shelving.jpg", "brand-store-facade.webp"] }),
-  retailKioskPage: servicePage({ title: "Retail", highlight: "Kiosk", intro: "We design, fabricate and install high-impact kiosks for every business category — mall kiosks, retail carts, F&B kiosks, pop-up stores and display units.", image: img.heroKiosk, offerings: ["Mall kiosks", "Retail carts", "F&B kiosks", "Pop-up stores", "Mobile booths"], gallery: ["retail-display-gondolas.jpg", "retail-luxury-display.jpg"] }),
-  exhibitionsPage: servicePage({ title: "Exhibitions &", highlight: "Events", intro: "Innovative stall designs with flawless execution to maximize brand visibility and generate quality leads — exhibition stalls, trade shows, expo booths and event setups.", image: img.heroExhibition, offerings: ["Custom & island stalls", "Double-decker stalls", "Graphics & lighting", "On-site installation & dismantling", "Product launch events"], gallery: ["exhibition-stall-custom.png", "exhibition-stall-island.png", "exhibition-hall.png", "exhibition-pavilion.webp"] }),
-  signagePage: servicePage({ title: "Branding &", highlight: "Signage", intro: "LED and backlit signboards, wayfinding, 3D acrylic and metal lettering that make your brand visible.", image: img.project("brand-store-facade.webp"), offerings: ["LED & backlit signboards", "Wayfinding signage", "3D acrylic & metal letters", "Facade branding"], gallery: ["brand-store-facade.webp"] }),
   officeInteriorPage: servicePage({ title: "Office", highlight: "Interior", intro: "Modular workstations, MD cabins and office chairs designed and manufactured in-house.", image: img.project("md-cabin-executive.jpg"), offerings: ["Modular workstations", "MD cabins", "Office chairs", "Storage & filing"], gallery: ["office-workstations.jpg", "md-cabin-executive.jpg", "office-lounge-seating.webp"] }),
-  manufacturingPage: servicePage({ title: "Manufacturing &", highlight: "Execution", intro: "In-house manufacturing and professional execution to ensure quality and timely delivery.", image: img.hero1, offerings: ["In-house joinery & metal works", "Fixture & furniture manufacturing", "Quality checks at every stage", "Site installation", "Project management & handover"], gallery: ["office-workstations.jpg", "retail-wooden-shelving.jpg"] }),
-  residentialInteriorPage: servicePage({ title: "Residential", highlight: "Interiors", intro: "Beautiful, functional and timeless homes designed to reflect your lifestyle.", image: img.hero1, offerings: ["Space planning", "Modular kitchens & wardrobes", "Living & bedroom interiors", "Lighting & false ceilings", "Turnkey execution"], gallery: ["corporate-office-lounge.jpg"] }),
-  ensisPage: servicePage({ title: "Spa & Panchkarma", highlight: "Furniture", intro: "ENSIS — premium spa and panchkarma furniture that blends traditional wellness practices with modern design.", image: img.hero1, offerings: ["Panchkarma droni tables", "Spa & massage beds", "Therapy room furniture", "Custom finishes & sizes", "Delivery & installation"], gallery: [] }),
 };
 
 // ---------------------------------------------------------------------------------------------
