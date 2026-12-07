@@ -179,6 +179,9 @@ const LIVE_API_PREFIXES = [
   "/admin/calling",
   "/admin/service-keys",
   "/admin/cartesia-keys",
+  // The website's chat itself (Demo Bot → "Try it here": /chatbot/session, /chatbot/message/stream, /chatbot/call…).
+  // Left to the demo data, the session came back without an id: "The server didn't start a chat." (7 Dec 2026)
+  "/chatbot/",
 ];
 // The chats the website's chatbot saved (Chatbot → Overview, Chat Visitors, Chat Conversations, Leads, Reports).
 // /admin/chats/routing has no backend yet, so it stays on demo data.
