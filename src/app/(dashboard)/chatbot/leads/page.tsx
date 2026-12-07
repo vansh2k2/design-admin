@@ -135,7 +135,7 @@ export default function ChatbotLeadsPage() {
         r.firstQuestion?.content || "",
         r.whatsappSentAt ? "Yes" : "No",
       ]),
-    ]);
+    ], { title: "Design House — Chatbot Leads", period: rangeLabel(range) });
   };
 
   return (

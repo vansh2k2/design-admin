@@ -3,9 +3,10 @@
 import { useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { AudioLines, Bot, Clock3, Ear, Eye, IndianRupee, Mic, MicOff, PhoneCall, PhoneIncoming, PhoneOutgoing, RefreshCw, Search, Trash2, Volume2, type LucideIcon } from "lucide-react";
+import { AudioLines, Bot, Clock3, Download, Ear, Eye, IndianRupee, Loader2, Mic, MicOff, PhoneCall, PhoneIncoming, PhoneOutgoing, RefreshCw, Search, Trash2, Volume2, type LucideIcon } from "lucide-react";
 import Pager from "@/components/ui/Pager";
-import DateRangeFilter, { resolveRange, type DateRange } from "@/components/chatbot/DateRangeFilter";
+import DateRangeFilter, { rangeFileTag, rangeLabel, resolveRange, type DateRange } from "@/components/chatbot/DateRangeFilter";
+import { downloadCsv, toCsvDate } from "@/components/chatbot/chatbotUtils";
 import { periodTitle, periodWords as periodWordsOf } from "@/components/calling/PeriodSelect";
 import { BADGE, KpiCard, PageHeader, actionBtn, badge, iconBtn, mutedText, panel, primaryBtn, ringShadow, rowText, searchInput, tbody, th, theadRow, tr } from "@/components/chatbot/chatbotTheme";
 import {
@@ -14,6 +15,8 @@ import {
   HandledBy,
   STATUS_LABELS,
   StatusBadge,
+  TRANSFER_STATE,
+  transferState,
   callCost,
   callerName,
   confirmAction,
@@ -183,6 +186,48 @@ export default function CallsList({
   };
   const outboundOnly = fixed === "outbound";
   const inboundOnly = fixed === "inbound";
+
+  /* Export CSV (the team, 7 Dec 2026): every call of the list as it is filtered now (dates, status, agent, number), all its
+     pages, with a heading naming the list and the dates */
+  const [exporting, setExporting] = useState(false);
+  const exportCsv = async () => {
+    setExporting(true);
+    try {
+      const query = { direction, status, agentId: agentId || undefined, campaignId: campaignId || undefined, q, ...resolveRange(range) };
+      const all: PhoneCallView[] = [];
+      for (let p = 1; p <= 50; p++) {
+        const res = await callingApi.list({ ...query, page: p, limit: 100 }, true);
+        all.push(...res.calls);
+        if (p >= res.pages) break;
+      }
+      const title = inboundOnly ? "Inbound Calls" : outboundOnly ? "Outbound Calls" : "Call Details";
+      downloadCsv(`${title.toLowerCase().replace(/ /g, "-")}-${rangeFileTag(range)}.csv`, [
+        ["S.No", "Date & Time", "Type", "Name", "Mobile Number", "Our Number", "Handled by (AI)", "Team Member", "Transfer", "Talk Time", "Status", "Cost (line + AI)", "Need", "Summary", "Why / Placed by", "Recording"],
+        ...all.map((c, i) => [
+          i + 1,
+          toCsvDate(c.createdAt),
+          c.direction === "inbound" ? "Incoming" : "Outgoing",
+          c.name && c.name !== "Visitor" ? c.name : c.contactName || "",
+          c.customer || "",
+          lineOf(c) || "",
+          c.agentName || "",
+          c.transfer?.to ? c.transferName || c.transfer.to : "",
+          c.transfer?.to ? TRANSFER_STATE[transferState(c)].label : "",
+          c.durationSec ? duration(c.durationSec) : "",
+          STATUS_LABELS[c.status]?.label || c.status,
+          fullCost(c),
+          c.need || "",
+          c.summary || "",
+          [c.purpose, c.placedBy].filter(Boolean).join(" · "),
+          c.recording ? "Yes" : "No",
+        ]),
+      ], { title: `Design House — ${title}`, period: rangeLabel(range) });
+    } catch (e) {
+      toast("error", errorText(e, "Couldn't export the calls."));
+    } finally {
+      setExporting(false);
+    }
+  };
   const columns = 9 + (fixed ? 0 : 1);
   // The cards: for the calls the filters show (the period's label in their titles)
   const t = totals;
@@ -354,6 +399,9 @@ export default function CallsList({
           <Search className="absolute left-[9px] top-1/2 h-[12px] w-[12px] -translate-y-1/2 text-[#94a3b8]" />
           <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search a mobile number" inputMode="tel" className={searchInput} />
         </div>
+        <button type="button" onClick={() => void exportCsv()} disabled={exporting || !total} className={primaryBtn} title={`Download the ${total} calls shown as a CSV (opens in Excel)`}>
+          {exporting ? <Loader2 className="h-[12px] w-[12px] animate-spin" /> : <Download className="h-[12px] w-[12px]" />} Export CSV ({total})
+        </button>
       </div>
 
       {error && <p className="mb-[10px] rounded-[6px] border border-[#ef9a9a] bg-[#ffebee] px-[10px] py-[6px] text-[8.5px] font-semibold text-[#c62828]">{error}</p>}

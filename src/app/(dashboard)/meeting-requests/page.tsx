@@ -18,12 +18,14 @@ import {
   Search,
   Sparkles,
   Trash2,
+  Download,
   type LucideIcon,
 } from "lucide-react";
 import { animate, motion } from "framer-motion";
 import Swal from "sweetalert2";
 import typography from "../pages/PagesTypography.module.css";
 import Modal from "@/components/ui/Modal";
+import { downloadCsv, toCsvDate } from "@/components/chatbot/chatbotUtils";
 import { ApiRequestError } from "@/lib/api";
 import { meetingRequestApi, type MeetingRequest, type MeetingRequestStatus } from "@/lib/meetingRequestApi";
 
@@ -267,6 +269,13 @@ export default function MeetingRequestsPage() {
   const endIndex = Math.min(startIndex + PAGE_SIZE, filtered.length);
   const paginatedRows = filtered.slice(startIndex, endIndex);
 
+  /* Export CSV (the team, 7 Dec 2026): the book a meeting shown (tab and search), with a heading naming the list */
+  const exportCsv = () =>
+    downloadCsv(`design-house-meeting-requests-${tab}-${new Date().toISOString().slice(0, 10)}.csv`, [
+      ["S.No", "Received", "Full Name", "Phone Number", "Email Address", "Company", "Message", "Status"],
+      ...filtered.map((e, i) => [i + 1, toCsvDate(e.createdAt), e.name, e.phone, e.email || "", e.company || "", e.message || "", STATUS_LABEL[e.status] || e.status]),
+    ], { title: "Design House — Book a Meeting", period: tab === "all" ? "All time, every status" : `All time, ${STATUS_LABEL[tab as keyof typeof STATUS_LABEL] || tab}` });
+
   const statCards: StatCardItem[] = useMemo(
     () => [
       {
@@ -442,6 +451,15 @@ export default function MeetingRequestsPage() {
                 className="h-[30px] w-full rounded-[5px] border border-[#e5e6e2] bg-white pl-[26px] pr-[9px] text-[9.5px] font-medium text-[#414b5e] outline-none placeholder:text-[#9aa0aa] focus:border-[#8fa98e]"
               />
             </div>
+            <button
+              type="button"
+              onClick={exportCsv}
+              disabled={!filtered.length}
+              title={`Download the ${filtered.length} shown as a CSV (opens in Excel)`}
+              className="flex h-[30px] shrink-0 items-center gap-[5px] rounded-[5px] bg-[#0A2B5E] px-[11px] text-[9.5px] font-semibold text-white transition hover:brightness-110 disabled:opacity-50"
+            >
+              <Download className="h-[12px] w-[12px]" /> Export CSV ({filtered.length})
+            </button>
           </div>
 
           {/* TABLE */}

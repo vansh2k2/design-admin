@@ -1,10 +1,11 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { ClipboardCheck, Eye, Hourglass, PhoneCall, PhoneOutgoing, RefreshCw, Search, Send, UserCheck, UserPlus } from "lucide-react";
+import { ClipboardCheck, Download, Eye, Hourglass, Loader2, PhoneCall, PhoneOutgoing, RefreshCw, Search, Send, UserCheck, UserPlus } from "lucide-react";
 import Pager from "@/components/ui/Pager";
-import { BADGE, KpiCard, PageHeader, actionBtn, badge, iconBtn, mutedText, panel, ringShadow, rowText, searchInput, tbody, th, theadRow, tr } from "@/components/chatbot/chatbotTheme";
-import { resolveRange, type DateRange } from "@/components/chatbot/DateRangeFilter";
+import { BADGE, KpiCard, PageHeader, actionBtn, badge, iconBtn, mutedText, panel, primaryBtn, ringShadow, rowText, searchInput, tbody, th, theadRow, tr } from "@/components/chatbot/chatbotTheme";
+import { rangeFileTag, rangeLabel, resolveRange, type DateRange } from "@/components/chatbot/DateRangeFilter";
+import { downloadCsv, toCsvDate } from "@/components/chatbot/chatbotUtils";
 import PeriodSelect, { periodTitle, periodWords } from "@/components/calling/PeriodSelect";
 import { CallDetailModal, CallNowModal, DirectionBadge, Notice, Toggle, dateTime, duration, errorText, phone } from "@/components/calling/callingUi";
 import { callingApi, type CallLead, type CallLeadStats } from "@/lib/callingApi";
@@ -70,6 +71,44 @@ export default function CallLeadsPage() {
   }, [page, q, onlyCallbacks, range, queryKey]);
 
   const period = periodTitle(range);
+
+  /* Export CSV (the team, 7 Dec 2026): every lead of the list as it is filtered now (period, search, only call backs),
+     all its pages, with a heading naming the list and the dates */
+  const [exporting, setExporting] = useState(false);
+  const exportCsv = async () => {
+    setExporting(true);
+    try {
+      const all: CallLead[] = [];
+      for (let p = 1; p <= 100; p++) {
+        const r = await callingApi.leads({ page: p, q, callback: onlyCallbacks, ...resolveRange(range) });
+        all.push(...r.leads);
+        if (p >= r.pages) break;
+      }
+      downloadCsv(`phone-leads-${onlyCallbacks ? "callbacks-" : ""}${rangeFileTag(range)}.csv`, [
+        ["S.No", "Last Call", "Name", "Mobile Number", "Need", "Summary", "Next Step", "Call Back", "Call Back Time", "Call Back Language", "Follow-up", "Calls", "Talk Time", "Last Call Was"],
+        ...all.map((l, i) => [
+          i + 1,
+          toCsvDate(l.lastCallAt),
+          l.name || "",
+          l.phone || "",
+          l.need || "",
+          l.summary || "",
+          l.nextAction || "",
+          l.callback ? CALLBACK[l.callback.status]?.label || l.callback.status : "",
+          l.callback?.preferredTime || "",
+          l.callback?.language || "",
+          l.followUp || "New",
+          l.calls,
+          l.seconds ? duration(l.seconds) : "",
+          l.lastDirection === "outbound" ? "Outgoing" : l.lastDirection === "inbound" ? "Incoming" : "",
+        ]),
+      ], { title: `Design House — Phone Leads & Callbacks${onlyCallbacks ? " (call back requests)" : ""}`, period: rangeLabel(range) });
+    } catch (e) {
+      setError(errorText(e, "Couldn't export the leads."));
+    } finally {
+      setExporting(false);
+    }
+  };
   const waiting = loading && !stats;
 
   return (
@@ -115,6 +154,9 @@ export default function CallLeadsPage() {
             label="Only call back requests"
           />
         </div>
+        <button type="button" onClick={() => void exportCsv()} disabled={exporting || !total} className={primaryBtn} title={`Download the ${total} leads shown as a CSV (opens in Excel)`}>
+          {exporting ? <Loader2 className="h-[12px] w-[12px] animate-spin" /> : <Download className="h-[12px] w-[12px]" />} Export CSV ({total})
+        </button>
       </div>
 
       {error && (
